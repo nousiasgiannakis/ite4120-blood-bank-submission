@@ -1,0 +1,10 @@
+.git
+.vs
+**/node_modules
+**/build
+**/dist
+backend/config/bloodbank-local-config.json
+**/.gradle
+**/.npmrc
+.env
+*.log

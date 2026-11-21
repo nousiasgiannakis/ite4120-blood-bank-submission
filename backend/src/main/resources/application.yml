@@ -1,13 +1,12 @@
-# ITE4120 course template — animals register.
-# Production-shaped defaults; the `local` profile below (application-local.yml)
-# switches on mock auth and the imitated owner registry.
+# ITE4120 fictional Blood Bank application.
+# The `local` profile enables demo authentication and local mock integrations.
 
 server:
   port: ${ANIMALS_PORT:18440}
 
 spring:
   application:
-    name: ite4120-animals-register
+    name: ite4120-blood-bank
   datasource:
     url: ${ANIMALS_DB_URL:jdbc:postgresql://localhost:18520/animals}
     username: ${ANIMALS_DB_USER:animals}
@@ -35,6 +34,7 @@ management:
         include: health,info
 
 springdoc:
+  paths-to-match: /api/bloodbank/**
   swagger-ui:
     path: /swagger-ui.html
 
@@ -42,11 +42,3 @@ springdoc:
 auth:
   mock:
     enabled: false
-
-animals:
-  owner-registry:
-    # http (default) — plain HTTPS+JSON against `url`; xroad — forge-xroad transport.
-    mode: http
-    url: http://localhost:18440/mock-registry
-    # The built-in imitated registry; enabled only in the local profile.
-    mock-server: false

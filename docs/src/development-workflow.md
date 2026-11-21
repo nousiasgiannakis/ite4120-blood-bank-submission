@@ -13,10 +13,10 @@ tell it is wrong until it fails. The specification is where precision happens.
 
 The last section of every specification is **business tests**, in plain language:
 given / when / then. They become executable tests **before** the implementation.
-When an agent writes the implementation, the failing test is your only independent
+When an agent writes the implementation, the failing test is your independent
 evidence that it solved *your* problem. See
-`backend/src/test/java/.../AnimalBusinessRulesIT.java` — every test there quotes
-the specification.
+`backend/src/test/java/ee/taltech/ite4120/bloodbank/BloodBankBusinessRulesIT.java`;
+the cases trace to BLOOD.01.
 
 ## 3. Recreatable
 
@@ -35,8 +35,8 @@ is worse than no spec — it is confident misinformation.
 Branch, commit, open a PR, have a group-mate review, merge. Your individual
 contribution is evidenced by history under your own name — that is gate B of the
 assessment. Every PR also runs the **Verify** checks (`.github/workflows/verify.yml`):
-`./gradlew test`, `npx tsc -b` + `vite build`, and `scripts/check-changesets` —
-the same commands `AGENTS.md` asks you to run before opening it. Red is not
+`./gradlew test`, `npm test` + `npm run build`, and
+`scripts/check-changesets.ps1` — the same commands `AGENTS.md` asks you to run before opening it. Red is not
 mergeable; the reviewer reviews, the machine verifies.
 
 ## 6. Keep the work diary

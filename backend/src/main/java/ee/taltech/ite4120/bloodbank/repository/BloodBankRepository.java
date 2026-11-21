@@ -4,6 +4,7 @@ import ee.taltech.ite4120.bloodbank.model.BloodUnit;
 import ee.taltech.ite4120.bloodbank.model.Donation;
 import ee.taltech.ite4120.bloodbank.model.Donor;
 import ee.taltech.ite4120.bloodbank.model.Operation;
+import ee.taltech.ite4120.bloodbank.model.SurgeryRoom;
 import ee.taltech.ite4120.bloodbank.model.UnitEvent;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -18,6 +19,7 @@ public class BloodBankRepository extends BaseRepository {
 	private final PgBeanProcessor donationBp = new PgBeanProcessor(Donation.class);
 	private final PgBeanProcessor unitBp = new PgBeanProcessor(BloodUnit.class);
 	private final PgBeanProcessor operationBp = new PgBeanProcessor(Operation.class);
+	private final PgBeanProcessor surgeryRoomBp = new PgBeanProcessor(SurgeryRoom.class);
 	private final PgBeanProcessor eventBp = new PgBeanProcessor(UnitEvent.class);
 
 	public Donor insertDonor(Donor donor) {
@@ -102,12 +104,29 @@ public class BloodBankRepository extends BaseRepository {
 				Long.class, operationId);
 	}
 
-	public void updateOperationStatus(Long id, String status) {
-		jdbcTemplate.update("update bloodbank.operation set status = ? where id = ? and sys_status = 'A'", status, id);
+	public void updateOperationStatus(Long id, String status, OffsetDateTime completedAt) {
+		jdbcTemplate.update("update bloodbank.operation set status = ?, completed_at = ? where id = ? and sys_status = 'A'",
+				status, completedAt, id);
+	}
+
+	public void updateOperation(Long id, OffsetDateTime scheduledAt, String surgeryRoomCode, Integer requiredUnits) {
+		jdbcTemplate.update("update bloodbank.operation set scheduled_at = ?, surgery_room_code = ?, required_units = ? where id = ? and sys_status = 'A'",
+				scheduledAt, surgeryRoomCode, requiredUnits, id);
+	}
+
+	public boolean surgeryRoomExists(String code) {
+		Integer count = queryForObject("select count(1) from bloodbank.surgery_room where code = ?", Integer.class, code);
+		return count != null && count > 0;
+	}
+
+	public List<SurgeryRoom> surgeryRooms() {
+		return getBeans("select * from bloodbank.surgery_room order by code", surgeryRoomBp);
 	}
 
 	public List<Long> unitsToExpire(LocalDate date) {
-		return jdbcTemplate.queryForList("select id from bloodbank.blood_unit where expires_on <= ? and status in ('AVAILABLE', 'RESERVED', 'QUARANTINED', 'TO_BE_DISCARDED') and sys_status = 'A' order by id",
+		return jdbcTemplate.queryForList("select u.id from bloodbank.blood_unit u where u.expires_on <= ? "
+				+ "and u.status in ('AVAILABLE', 'RESERVED', 'QUARANTINED', 'TO_BE_DISCARDED') and u.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.unit_event e where e.unit_id = u.id and e.event_type = 'EXPIRED') order by u.id",
 				Long.class, date);
 	}
 
@@ -120,16 +139,17 @@ public class BloodBankRepository extends BaseRepository {
 	}
 
 	public List<BloodUnit> searchUnits(String bloodTypeCode, String status) {
+		String order = " order by id";
 		if (bloodTypeCode != null && status != null) {
-			return getBeans("select * from bloodbank.blood_unit where blood_type_code = ? and status = ? and sys_status = 'A' order by id", unitBp, bloodTypeCode, status);
+			return getBeans("select * from bloodbank.blood_unit where blood_type_code = ? and status = ? and sys_status = 'A'" + order, unitBp, bloodTypeCode, status);
 		}
 		if (bloodTypeCode != null) {
-			return getBeans("select * from bloodbank.blood_unit where blood_type_code = ? and sys_status = 'A' order by id", unitBp, bloodTypeCode);
+			return getBeans("select * from bloodbank.blood_unit where blood_type_code = ? and sys_status = 'A'" + order, unitBp, bloodTypeCode);
 		}
 		if (status != null) {
-			return getBeans("select * from bloodbank.blood_unit where status = ? and sys_status = 'A' order by id", unitBp, status);
+			return getBeans("select * from bloodbank.blood_unit where status = ? and sys_status = 'A'" + order, unitBp, status);
 		}
-		return getBeans("select * from bloodbank.blood_unit where sys_status = 'A' order by id", unitBp);
+		return getBeans("select * from bloodbank.blood_unit where sys_status = 'A'" + order, unitBp);
 	}
 
 	public void setUnitStatus(Long id, String status) {
@@ -138,9 +158,10 @@ public class BloodBankRepository extends BaseRepository {
 
 	public Operation insertOperation(Operation operation) {
 		operation.setStatus("PLANNED");
-		Long id = queryForObject("insert into bloodbank.operation (operation_code, hospital_name, scheduled_at, requested_blood_type_code, required_units, status) values (?, ?, ?, ?, ?, ?) returning id",
-				Long.class, operation.getOperationCode(), operation.getHospitalName(), operation.getScheduledAt(),
-				operation.getRequestedBloodTypeCode(), operation.getRequiredUnits(), operation.getStatus());
+		operation.setOriginalScheduledAt(operation.getScheduledAt());
+		Long id = queryForObject("insert into bloodbank.operation (operation_code, surgery_room_code, scheduled_at, original_scheduled_at, requested_blood_type_code, required_units, status) values (?, ?, ?, ?, ?, ?, ?) returning id",
+				Long.class, operation.getOperationCode(), operation.getSurgeryRoomCode(), operation.getScheduledAt(),
+				operation.getOriginalScheduledAt(), operation.getRequestedBloodTypeCode(), operation.getRequiredUnits(), operation.getStatus());
 		operation.setId(id);
 		return operation;
 	}
@@ -151,7 +172,7 @@ public class BloodBankRepository extends BaseRepository {
 
 	public List<Operation> operations() {
 		return getBeans("select o.*, (select count(1) from bloodbank.unit_allocation a where a.operation_id = o.id and a.state = 'ACTIVE') as allocated_units "
-				+ "from bloodbank.operation o where o.sys_status = 'A' order by o.scheduled_at", operationBp);
+				+ "from bloodbank.operation o where o.sys_status = 'A' order by o.scheduled_at desc, o.operation_code", operationBp);
 	}
 
 	public Operation loadOperationByCode(String code) {

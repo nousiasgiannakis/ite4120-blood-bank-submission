@@ -1,34 +1,35 @@
-# Documentation
+# Blood Bank project documentation
 
-Everything about this system that is not code lives here, in Markdown, in the same
-repository as the code — diffable, reviewable in the same pull request, versioned with
-the release it describes, and readable by your AI agent.
+This book describes the fictional, local Blood Bank application. The confirmed
+specification is the source of truth for behavior; its business and system
+acceptance tests are linked in the specification. The user story describes the
+primary staff roles.
 
-| Folder | What goes there |
+| Topic | Document |
 | --- | --- |
-| `src/user-stories/` | Who needs what, and why — in the stakeholder's language |
-| `src/specifications/` | What the solution does — precise enough to build and test from |
-| `src/manuals/` | Three one-page manuals — database, REST API, frontend — each with the required minimum and where the example meets it |
-| `_templates/` | Copy these to start your own story and specification |
+| Goals and acceptance criteria | [Blood Bank user story](user-stories/BLOOD-US-001.md) |
+| Behavior and executable business-test cases | [Blood Bank specification](specifications/BLOOD.01-blood-bank.md) |
+| Local deployment | [Docker Compose manual](manuals/compose-deployment.md) |
+| API contract | [Blood Bank API manual](manuals/bloodbank-api.md) |
+| Database and UI | [Database](manuals/bloodbank-database.md) · [Frontend](manuals/bloodbank-frontend.md) |
 
-## Where everything runs
+## Run and inspect
 
-With `scripts/run-backend` and `scripts/run-frontend` up:
+Start the full stack from the repository root with
+`docker compose -f docker/compose.yaml up --build -d` (see the [Compose manual](manuals/compose-deployment.md)).
 
 | Service | URL |
 | --- | --- |
-| The application | <http://localhost:18640> |
-| **Swagger UI — the live API contract** | <http://localhost:18440/swagger-ui.html> |
-| OpenAPI JSON (what agents and generators read) | <http://localhost:18440/v3/api-docs> |
-| The imitated population registry | <http://localhost:18440/mock-registry/persons/38102130265> |
-| PostgreSQL | `localhost:18520` — `scripts/psql` for a shell |
-| This book, with live reload | <http://localhost:18740> — `scripts/run-docs` |
+| Blood Bank UI | <http://localhost:18440/bloodbank/operations> |
+| Blood Bank-only Swagger UI | <http://localhost:18440/swagger-ui.html> |
+| Blood Bank OpenAPI JSON | <http://localhost:18440/v3/api-docs> |
+| Health | <http://localhost:18440/actuator/health> |
+| Documentation book | <http://localhost:18740> — `scripts/run-docs` |
 
 Swagger UI is generated from the running code by springdoc, so it is always
 current — the same generated-never-drawn principle as the ER diagram. Endpoints
 answer only with `Authorization: Bearer <user>`; the *Authorize* button in
 Swagger UI takes any username in local mode.
 
-The worked example — the **animals register** — has one story and one specification.
-Read them before writing your own: your component follows the same shape, in a
-different domain.
+Swagger is generated from the running backend and filtered to `/api/bloodbank/**`.
+The local mock-auth setup is for fictional demonstrations, not production.

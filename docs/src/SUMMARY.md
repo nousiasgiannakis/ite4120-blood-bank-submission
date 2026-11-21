@@ -1,10 +1,10 @@
 # Summary
 
 - [Start here](README-docs.md)
+- [Blood Bank user story](user-stories/BLOOD-US-001.md)
+- [Blood Bank specification and business tests](specifications/BLOOD.01-blood-bank.md)
+- [Run with Docker Compose](manuals/compose-deployment.md)
+- [Blood Bank API](manuals/bloodbank-api.md)
+- [Blood Bank database](manuals/bloodbank-database.md)
+- [Blood Bank frontend](manuals/bloodbank-frontend.md)
 - [Development workflow](development-workflow.md)
-- [Liquibase guide](liquibase-guide.md)
-- [Manual · Database](manuals/database.md)
-- [Manual · REST API](manuals/rest-api.md)
-- [Manual · Frontend](manuals/frontend.md)
-- [User story · ANIMALS-US-001](user-stories/ANIMALS-US-001.md)
-- [Specification · ANIMALS.01](specifications/ANIMALS.01-animal-register.md)

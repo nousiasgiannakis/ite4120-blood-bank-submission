@@ -15,4 +15,8 @@
   <include file="bloodbank/db/changelog/bloodbank/08-demo-data.sql"/>
   <include file="bloodbank/db/changelog/bloodbank/09-unit-lifecycle.sql"/>
   <include file="bloodbank/db/changelog/bloodbank/10-fictional-demo-codes-and-data.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/11-presentation-data.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/12-surgery-rooms-and-operation-schedule.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/13-presentation-schedule.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/14-returning-donors.sql"/>
 </databaseChangeLog>

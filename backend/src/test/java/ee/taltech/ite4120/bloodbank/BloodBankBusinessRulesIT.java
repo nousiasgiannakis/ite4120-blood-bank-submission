@@ -11,6 +11,10 @@ import ee.taltech.ite4120.bloodbank.model.Operation;
 import ee.taltech.ite4120.bloodbank.model.UnitEvent;
 import ee.taltech.ite4120.bloodbank.model.BloodUnit;
 import ee.taltech.ite4120.bloodbank.service.BloodBankService;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -19,6 +23,7 @@ import org.helex.commons.exception.ConflictException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.test.context.ActiveProfiles;
@@ -27,7 +32,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 @Testcontainers
-@SpringBootTest
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
 class BloodBankBusinessRulesIT {
 
@@ -41,10 +46,70 @@ class BloodBankBusinessRulesIT {
 	@Autowired
 	MockCentralAuthorityAdapter centralAuthority;
 
+	@Value("${local.server.port}")
+	int serverPort;
+
 	@BeforeEach
 	void resetCentralAuthorityAndConfig() {
 		centralAuthority.setAvailable(true);
 		service.updateConfiguration(new BloodBankConfig(42, 400, 550, 90, 90, LocalDate.now()));
+	}
+
+	@Test
+	void presentationSeedDataShowcasesDonationAndUnitLifecycles() {
+		List<Donor> donors = service.donors();
+		assertThat(donors).extracting(Donor::getDonorCode)
+				.contains("D-101", "D-105", "D-106", "D-112")
+				.doesNotContain("D-001", "D-002", "D-003", "D-004", "D-005", "D-006", "D-007", "D-008");
+		assertThat(donors).filteredOn(donor -> donor.getDonorCode().equals("D-105")).singleElement()
+				.satisfies(donor -> assertThat(donor.getCooldownDaysRemaining()).isEqualTo(89));
+
+		List<String> seedUnitCodes = List.of("BU-101", "BU-102", "BU-103", "BU-104", "BU-106", "BU-107",
+				"BU-108", "BU-109", "BU-110", "BU-111", "BU-112");
+		List<BloodUnit> seedUnits = service.searchUnits(null, null).stream()
+				.filter(unit -> seedUnitCodes.contains(unit.getUnitCode())).toList();
+		assertThat(seedUnits).hasSize(11);
+		assertThat(seedUnits).extracting(BloodUnit::getStatus).containsExactlyInAnyOrder(
+				"AVAILABLE", "AVAILABLE", "AVAILABLE", "AVAILABLE", "AVAILABLE", "RESERVED", "DISCARDED",
+				"QUARANTINED", "TO_BE_DISCARDED", "TO_BE_DISCARDED", "TRANSFUSED");
+
+		Operation scheduled = service.operations().stream().filter(operation -> operation.getOperationCode().equals("OP-101"))
+				.findFirst().orElseThrow();
+		assertThat(scheduled.getRequiredUnits()).isEqualTo(2);
+		assertThat(scheduled.getAllocatedUnits()).isEqualTo(1);
+		assertThat(service.operations()).extracting(Operation::getStatus).contains("COMPLETED");
+		assertThat(service.events(seedUnits.stream().filter(unit -> unit.getUnitCode().equals("BU-111")).findFirst().orElseThrow().getId()))
+				.extracting(UnitEvent::getEventType).contains("TRANSFUSED");
+		assertThat(service.events(seedUnits.stream().filter(unit -> unit.getUnitCode().equals("BU-112")).findFirst().orElseThrow().getId()))
+				.extracting(UnitEvent::getEventType).contains("RETURNED");
+	}
+
+	@Test
+	void presentationDonorsWithElapsedCooldownCanDonateImmediately() {
+		List<Donor> donors = service.donors().stream()
+				.filter(donor -> List.of("D-113", "D-114").contains(donor.getDonorCode()))
+				.toList();
+		assertThat(donors).hasSize(2).allSatisfy(donor -> {
+			assertThat(donor.getLastDonationDate()).isBefore(LocalDate.now().minusDays(90));
+			assertThat(donor.getCooldownDaysRemaining()).isZero();
+		});
+
+		Donation donation = service.createDonation(donation(donors.getFirst().getId(), "ACCEPTED", 450));
+
+		assertThat(donation.getResult()).isEqualTo("ACCEPTED");
+		assertThat(service.requireUnitByDonation(donation.getId()).getStatus()).isEqualTo("AVAILABLE");
+	}
+
+	@Test
+	void openApiDocumentsOnlyBloodBankEndpointsAndModels() throws Exception {
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create("http://localhost:" + serverPort + "/v3/api-docs"))
+				.GET().build();
+		HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+
+		assertThat(response.statusCode()).isEqualTo(200);
+		assertThat(response.body()).contains("/api/bloodbank/donors", "Blood bank")
+				.doesNotContain("/api/animals", "AnimalQueryParams", "OwnerInfo", "/mock-registry");
 	}
 
 	@Test
@@ -310,7 +375,9 @@ class BloodBankBusinessRulesIT {
 							service.createDonation(donation(donor.getId(), "ACCEPTED", 450)).getId());
 				})
 				.toList();
-		Operation operation = service.createOperation(operation("OP-CLOSE-001", "O_NEG", 5));
+		Operation operationRequest = operation("OP-CLOSE-001", "O_NEG", 5);
+		operationRequest.setScheduledAt(service.configuration().simulatedDate().atTime(10, 0).atOffset(OffsetDateTime.now().getOffset()));
+		Operation operation = service.createOperation(operationRequest);
 		units.forEach(unit -> service.allocateUnit(operation.getId(), unit.getId()));
 
 		service.closeOperation(operation.getId(), units.subList(0, 3).stream().map(BloodUnit::getId).toList());
@@ -331,12 +398,18 @@ class BloodBankBusinessRulesIT {
 
 		service.advanceClock(43);
 
-		assertThat(service.requireUnit(unit.getId()).getStatus()).isEqualTo("EXPIRED");
+		assertThat(service.requireUnit(unit.getId()).getStatus()).isEqualTo("TO_BE_DISCARDED");
 		assertThat(service.events(unit.getId())).extracting(UnitEvent::getEventType)
 				.contains("EXPIRED");
+		assertThatThrownBy(() -> service.restoreUnit(unit.getId(), "Expired unit"))
+				.isInstanceOf(ConflictException.class)
+				.hasMessageContaining("expired");
 		assertThatThrownBy(() -> service.createOperation(operation("OP-PAST-TIME", "O_NEG", 1)))
 				.isInstanceOf(ApiClientException.class)
 				.hasMessageContaining("simulated date");
+
+		service.updateConfiguration(new BloodBankConfig(42, 400, 550, 90, 90, unit.getExpiresOn().minusDays(1)));
+		assertThat(service.restoreUnit(unit.getId(), "Clock corrected to before expiry").getStatus()).isEqualTo("AVAILABLE");
 	}
 
 	private static Donor donor(String code, String bloodType) {
@@ -356,13 +429,110 @@ class BloodBankBusinessRulesIT {
 		return donation;
 	}
 
+	@Test
+	void presentationOperationsAreOrderedBySignedDaysFromSimulatedToday() {
+		List<Operation> operations = service.operations().stream()
+				.filter(operation -> operation.getOperationCode().matches("OP-1(0[1-9]|1[0-5])"))
+				.toList();
+		assertThat(operations).as("Operation codes: %s", operations.stream().map(Operation::getOperationCode).toList())
+				.hasSize(15)
+				.extracting(Operation::getDaysFromToday)
+				.containsExactly(5, 5, 2, 2, 1, 0, 0, 0, -1, -2, -2, -2, -2, -5, -5);
+	}
+
+	@Test
+	void surgeryRoomsAreSelectableAndPlannedOperationEditsAreLimited() {
+		assertThat(service.surgeryRooms()).extracting(room -> room.getCode())
+				.containsExactly("ROOM-01", "ROOM-02", "ROOM-03", "ROOM-04");
+		Operation operation = service.createOperation(operation("OP-EDIT-001", "O_NEG", 2));
+		Donor donor = service.createDonor(donor("DN-EDIT-001", "O_NEG"));
+		BloodUnit unit = service.requireUnitByDonation(service.createDonation(donation(donor.getId(), "ACCEPTED", 450)).getId());
+		service.allocateUnit(operation.getId(), unit.getId());
+
+		assertThatThrownBy(() -> service.updateOperation(operation.getId(), OffsetDateTime.now(), "ROOM-02", 0))
+				.isInstanceOf(ConflictException.class)
+				.hasMessageContaining("reservation");
+		Operation updated = service.updateOperation(operation.getId(), OffsetDateTime.now(), "ROOM-02", 2);
+
+		assertThat(updated.getSurgeryRoomCode()).isEqualTo("ROOM-02");
+		assertThat(updated.getOperationCode()).isEqualTo("OP-EDIT-001");
+		assertThat(updated.getRequestedBloodTypeCode()).isEqualTo("O_NEG");
+	}
+
+	@Test
+	void futureOperationCannotBeCompletedUntilRescheduledOrCancelled() {
+		Operation operation = service.createOperation(operation("OP-EARLY-001", "O_NEG", 1));
+
+		assertThatThrownBy(() -> service.closeOperation(operation.getId(), List.of()))
+				.isInstanceOf(ConflictException.class)
+				.hasMessageContaining("future");
+
+		service.updateOperation(operation.getId(), OffsetDateTime.now(), "ROOM-01", 1);
+		Operation completed = service.closeOperation(operation.getId(), List.of());
+
+		assertThat(completed.getStatus()).isEqualTo("COMPLETED");
+		assertThat(completed.getScheduleAssessment()).isEqualTo("EXPEDITED");
+	}
+
+	@Test
+	void cancellingOperationReleasesReservedUnits() {
+		Donor donor = service.createDonor(donor("DN-CANCEL-001", "O_NEG"));
+		BloodUnit unit = service.requireUnitByDonation(service.createDonation(donation(donor.getId(), "ACCEPTED", 450)).getId());
+		Operation operation = service.createOperation(operation("OP-CANCEL-001", "O_NEG", 1));
+		service.allocateUnit(operation.getId(), unit.getId());
+
+		Operation cancelled = service.cancelOperation(operation.getId());
+
+		assertThat(cancelled.getStatus()).isEqualTo("CANCELLED");
+		assertThat(service.requireUnit(unit.getId()).getStatus()).isEqualTo("AVAILABLE");
+		assertThat(service.events(unit.getId())).extracting(UnitEvent::getEventType).contains("RETURNED");
+	}
+
+	@Test
+	void completedOperationsShowExpeditedOnTimeAndDelayedOutcomes() {
+		LocalDate today = service.configuration().simulatedDate();
+		Operation expedited = service.createOperation(operationAt("OP-VAR-EXP-001", today.plusDays(2)));
+		service.updateOperation(expedited.getId(), OffsetDateTime.now(), "ROOM-01", 1);
+		assertThat(service.closeOperation(expedited.getId(), List.of()).getScheduleAssessment()).isEqualTo("EXPEDITED");
+
+		Operation onTime = service.createOperation(operationAt("OP-VAR-ONT-001", today));
+		assertThat(service.closeOperation(onTime.getId(), List.of()).getScheduleAssessment()).isEqualTo("ON_TIME");
+
+		Operation delayed = service.createOperation(operationAt("OP-VAR-DEL-001", today));
+		service.advanceClock(1);
+		assertThat(service.closeOperation(delayed.getId(), List.of()).getScheduleAssessment()).isEqualTo("DELAYED");
+	}
+
+	@Test
+	void inventoryIsSortedAvailableThenReservedThenOtherAndTerminalUnits() {
+		LocalDate simulatedDate = service.configuration().simulatedDate();
+		List<Integer> priority = service.searchUnits(null, null).stream().map(unit -> {
+			if ("AVAILABLE".equals(unit.getStatus())) return 0;
+			if ("RESERVED".equals(unit.getStatus())) return 1;
+			if (("QUARANTINED".equals(unit.getStatus()) || "TO_BE_DISCARDED".equals(unit.getStatus()))
+					&& unit.getExpiresOn().isAfter(simulatedDate)) return 2;
+			if ("QUARANTINED".equals(unit.getStatus()) || "TO_BE_DISCARDED".equals(unit.getStatus())
+					|| "TRANSFUSED".equals(unit.getStatus()) || "DISCARDED".equals(unit.getStatus())) return 3;
+			throw new AssertionError("Unexpected unit status: " + unit.getStatus());
+		}).toList();
+
+		assertThat(priority).isSorted();
+	}
+
 	private static Operation operation(String code, String bloodType, int requiredUnits) {
-		Operation operation = new Operation();
-		operation.setOperationCode(code);
-		operation.setHospitalName("Fictional Hospital");
-		operation.setScheduledAt(OffsetDateTime.now().plusDays(7));
+		Operation operation = operationAt(code, LocalDate.now().plusDays(7));
 		operation.setRequestedBloodTypeCode(bloodType);
 		operation.setRequiredUnits(requiredUnits);
+		return operation;
+	}
+
+	private static Operation operationAt(String code, LocalDate scheduledDate) {
+		Operation operation = new Operation();
+		operation.setOperationCode(code);
+		operation.setSurgeryRoomCode("ROOM-01");
+		operation.setScheduledAt(scheduledDate.atTime(10, 0).atOffset(OffsetDateTime.now().getOffset()));
+		operation.setRequestedBloodTypeCode("O_NEG");
+		operation.setRequiredUnits(1);
 		return operation;
 	}
 }

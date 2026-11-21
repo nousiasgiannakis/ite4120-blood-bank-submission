@@ -8,6 +8,7 @@ import ee.taltech.ite4120.bloodbank.model.BloodUnit;
 import ee.taltech.ite4120.bloodbank.model.Donation;
 import ee.taltech.ite4120.bloodbank.model.Donor;
 import ee.taltech.ite4120.bloodbank.model.Operation;
+import ee.taltech.ite4120.bloodbank.model.SurgeryRoom;
 import ee.taltech.ite4120.bloodbank.model.UnitEvent;
 import ee.taltech.ite4120.bloodbank.repository.BloodBankRepository;
 import java.time.LocalDate;
@@ -83,7 +84,11 @@ public class BloodBankService {
 	}
 
 	public List<Operation> operations() {
-		return repository.operations();
+		return repository.operations().stream().map(this::addScheduleAssessment).toList();
+	}
+
+	public List<SurgeryRoom> surgeryRooms() {
+		return repository.surgeryRooms();
 	}
 
 	public List<BloodUnit> reservedUnits(Long operationId) {
@@ -119,7 +124,7 @@ public class BloodBankService {
 					+ lastDonationDate.plusDays(settings.get().cooldownDays()));
 		}
 
-		boolean lowVolume = donation.getVolumeMl() < settings.get().minimumDonationMl();
+			boolean lowVolume = donation.getVolumeMl() < settings.get().minimumDonationMl();
 		if (lowVolume) {
 			donation.setResult("LOW_VOLUME");
 		}
@@ -127,14 +132,14 @@ public class BloodBankService {
 		if ("ACCEPTED".equals(saved.getResult()) || "LOW_VOLUME".equals(saved.getResult())) {
 			LocalDate expiresOn = saved.getDonatedOn().plusDays(settings.get().shelfLifeDays());
 			String status = lowVolume ? "DISCARDED"
-					: expiresOn.isAfter(settings.get().simulatedDate()) ? "AVAILABLE" : "EXPIRED";
+					: expiresOn.isAfter(settings.get().simulatedDate()) ? "AVAILABLE" : "TO_BE_DISCARDED";
 			BloodUnit unit = repository.insertUnit(saved, donor.getBloodTypeCode(), status, settings.get().shelfLifeDays());
 			repository.insertEvent(unit.getId(), "DONATED", null, "Donation recorded");
 			if (lowVolume) {
 				repository.insertEvent(unit.getId(), "LOW_VOLUME", null, "Collection below minimum; unit discarded");
 				repository.insertEvent(unit.getId(), "DISCARDED", null, "Low-volume unit is not allocatable");
 				repository.insertEvent(unit.getId(), "COOLDOWN_STARTED", null, "Donor cooldown started");
-			} else if ("EXPIRED".equals(status)) {
+			} else if ("TO_BE_DISCARDED".equals(status)) {
 				repository.insertEvent(unit.getId(), "EXPIRED", null, "Unit expired on " + unit.getExpiresOn());
 			} else {
 				repository.insertEvent(unit.getId(), "AVAILABLE", null, "Unit available for allocation");
@@ -187,7 +192,7 @@ public class BloodBankService {
 			repository.insertEvent(unit.getId(), "TO_BE_DISCARDED", null, "Donation corrected to rejected; disposal pending");
 		} else if (unit != null && "ACCEPTED".equals(correction.getResult()) && "TO_BE_DISCARDED".equals(unit.getStatus())) {
 			if (!unit.getExpiresOn().isAfter(settings.get().simulatedDate())) {
-				repository.setUnitStatus(unit.getId(), "EXPIRED");
+				repository.setUnitStatus(unit.getId(), "TO_BE_DISCARDED");
 				repository.insertEvent(unit.getId(), "EXPIRED", null, "Corrected unit is past its expiry date");
 			} else {
 				repository.setUnitStatus(unit.getId(), "AVAILABLE");
@@ -214,8 +219,8 @@ public class BloodBankService {
 		if (operation.getOperationCode() == null || operation.getOperationCode().isBlank()) {
 			throw new ApiClientException("operationCode is required");
 		}
-		if (operation.getHospitalName() == null || operation.getHospitalName().isBlank()) {
-			throw new ApiClientException("hospitalName is required");
+		if (operation.getSurgeryRoomCode() == null || !repository.surgeryRoomExists(operation.getSurgeryRoomCode())) {
+			throw new ApiClientException("surgeryRoomCode must be a known surgery room");
 		}
 		if (operation.getScheduledAt() == null || operation.getScheduledAt().toLocalDate().isBefore(settings.get().simulatedDate())) {
 			throw new ApiClientException("scheduledAt must not be in the past according to simulated date");
@@ -229,7 +234,53 @@ public class BloodBankService {
 		if (repository.loadOperationByCode(operation.getOperationCode()) != null) {
 			throw new ConflictException("operation", "operationCode " + operation.getOperationCode() + " already exists");
 		}
-		return repository.insertOperation(operation);
+		return addScheduleAssessment(repository.insertOperation(operation));
+	}
+
+	@Transactional
+	public Operation updateOperation(Long id, OffsetDateTime scheduledAt, String surgeryRoomCode, Integer requiredUnits) {
+		Operation operation = requireOperation(id);
+		if (!"PLANNED".equals(operation.getStatus())) {
+			throw new ConflictException("operation", "only a planned operation can be edited");
+		}
+		if (scheduledAt == null) {
+			throw new ApiClientException("scheduledAt is required");
+		}
+		if (surgeryRoomCode == null || !repository.surgeryRoomExists(surgeryRoomCode)) {
+			throw new ApiClientException("surgeryRoomCode must be a known surgery room");
+		}
+		if (requiredUnits == null) {
+			throw new ApiClientException("requiredUnits is required");
+		}
+		if (requiredUnits < repository.activeAllocationUnitIds(id).size()) {
+			throw new ConflictException("operation", "requiredUnits cannot be lower than active reservations");
+		}
+		if (requiredUnits < 1 || requiredUnits > 10) {
+			throw new ApiClientException("requiredUnits must be between 1 and 10");
+		}
+		repository.updateOperation(id, scheduledAt, surgeryRoomCode, requiredUnits);
+		return addScheduleAssessment(requireOperation(id));
+	}
+
+	@Transactional
+	public Operation cancelOperation(Long id) {
+		Operation operation = requireOperation(id);
+		if (!"PLANNED".equals(operation.getStatus())) {
+			throw new ConflictException("operation", "only a planned operation can be cancelled");
+		}
+		for (Long unitId : repository.activeAllocationUnitIds(id)) {
+			BloodUnit unit = requireUnit(unitId);
+			repository.cancelActiveAllocation(unitId);
+			if (unit.getExpiresOn().isAfter(settings.get().simulatedDate())) {
+				repository.setUnitStatus(unitId, "AVAILABLE");
+				repository.insertEvent(unitId, "RETURNED", id, "Reservation released because operation was cancelled");
+			} else {
+				repository.setUnitStatus(unitId, "TO_BE_DISCARDED");
+				repository.insertEvent(unitId, "EXPIRED", id, "Reserved unit expired before operation cancellation");
+			}
+		}
+		repository.updateOperationStatus(id, "CANCELLED", null);
+		return addScheduleAssessment(requireOperation(id));
 	}
 
 	@Transactional
@@ -350,6 +401,9 @@ public class BloodBankService {
 		if (!"PLANNED".equals(operation.getStatus())) {
 			throw new ConflictException("operation", "operation is not open for closeout");
 		}
+		if (operation.getScheduledAt().toLocalDate().isAfter(settings.get().simulatedDate())) {
+			throw new ConflictException("operation", "future operation cannot be completed before its scheduled date; reschedule or cancel it");
+		}
 		if (transfusedUnitIds == null || transfusedUnitIds.stream().distinct().count() != transfusedUnitIds.size()) {
 			throw new ApiClientException("transfused unit selection must be provided without duplicates");
 		}
@@ -369,25 +423,38 @@ public class BloodBankService {
 					repository.setUnitStatus(unitId, "AVAILABLE");
 					repository.insertEvent(unitId, "RETURNED", operationId, "Unused unit returned to inventory");
 				} else {
-					repository.setUnitStatus(unitId, "EXPIRED");
+					repository.setUnitStatus(unitId, "TO_BE_DISCARDED");
 					repository.insertEvent(unitId, "EXPIRED", operationId, "Unused unit expired before closeout");
 				}
 			}
 		}
-		repository.updateOperationStatus(operationId, "COMPLETED");
-		return requireOperation(operationId);
+		OffsetDateTime completedAt = settings.get().simulatedDate().atTime(12, 0).atOffset(OffsetDateTime.now().getOffset());
+		repository.updateOperationStatus(operationId, "COMPLETED", completedAt);
+		return addScheduleAssessment(requireOperation(operationId));
 	}
 
 	private void processExpiredUnits(LocalDate date) {
 		for (Long unitId : repository.unitsToExpire(date)) {
 			repository.cancelActiveAllocation(unitId);
-			repository.setUnitStatus(unitId, "EXPIRED");
+			repository.setUnitStatus(unitId, "TO_BE_DISCARDED");
 			repository.insertEvent(unitId, "EXPIRED", null, "Unit expired on " + requireUnit(unitId).getExpiresOn());
 		}
 	}
 
 	public List<BloodUnit> searchUnits(String bloodTypeCode, String status) {
-		return repository.searchUnits(bloodTypeCode, status);
+		LocalDate today = settings.get().simulatedDate();
+		return repository.searchUnits(bloodTypeCode, status).stream()
+				.sorted(java.util.Comparator.comparingInt((BloodUnit unit) -> inventoryPriority(unit, today))
+						.thenComparing(BloodUnit::getUnitCode))
+				.toList();
+	}
+
+	private int inventoryPriority(BloodUnit unit, LocalDate today) {
+		if ("AVAILABLE".equals(unit.getStatus())) return 0;
+		if ("RESERVED".equals(unit.getStatus())) return 1;
+		if (("QUARANTINED".equals(unit.getStatus()) || "TO_BE_DISCARDED".equals(unit.getStatus()))
+				&& unit.getExpiresOn().isAfter(today)) return 2;
+		return 3;
 	}
 
 	public BloodUnit requireUnit(Long id) {
@@ -410,6 +477,27 @@ public class BloodBankService {
 		Operation operation = repository.loadOperation(id);
 		if (operation == null) {
 			throw new NotFoundException("operation " + id + " not found");
+		}
+		return addScheduleAssessment(operation);
+	}
+
+	private Operation addScheduleAssessment(Operation operation) {
+		LocalDate today = settings.get().simulatedDate();
+		int daysFromToday = Math.toIntExact(ChronoUnit.DAYS.between(today, operation.getScheduledAt().toLocalDate()));
+		operation.setDaysFromToday(daysFromToday);
+		if ("CANCELLED".equals(operation.getStatus())) {
+			operation.setScheduleAssessment("CANCELLED");
+		} else if ("COMPLETED".equals(operation.getStatus())) {
+			LocalDate completedDate = operation.getCompletedAt().toLocalDate();
+			int comparison = completedDate.compareTo(operation.getOriginalScheduledAt().toLocalDate());
+			operation.setScheduleAssessment(comparison < 0 ? "EXPEDITED" : comparison > 0 ? "DELAYED" : "ON_TIME");
+		} else if (operation.getScheduledAt().toLocalDate().isBefore(today)
+				|| operation.getScheduledAt().isAfter(operation.getOriginalScheduledAt())) {
+			operation.setScheduleAssessment("DELAYED");
+		} else if (operation.getScheduledAt().isBefore(operation.getOriginalScheduledAt())) {
+			operation.setScheduleAssessment("EXPEDITED");
+		} else {
+			operation.setScheduleAssessment(daysFromToday == 0 ? "TODAY" : "UPCOMING");
 		}
 		return operation;
 	}

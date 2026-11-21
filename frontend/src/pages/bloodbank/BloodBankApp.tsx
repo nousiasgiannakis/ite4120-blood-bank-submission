@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Alert, Button, DatePicker, Form, Input, InputNumber, Modal, Select, Space, Table, Tabs, Tag, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs, { type Dayjs } from 'dayjs';
+import { bloodTypeLabel, operationUnitSlots, showOperationAllocation } from './bloodbank-presentation.mjs';
 import {
   bloodBankApi,
   type BloodBankConfig,
@@ -10,6 +11,7 @@ import {
   type Donation,
   type Donor,
   type Operation,
+  type SurgeryRoom,
   type UnitEvent,
 } from '../../api-bloodbank';
 
@@ -20,9 +22,30 @@ const statusColors: Record<string, string> = {
   TRANSFUSED: 'purple',
   QUARANTINED: 'gold',
   TO_BE_DISCARDED: 'volcano',
-  EXPIRED: 'orange',
   DISCARDED: 'red',
 };
+const scheduleColors: Record<string, string> = {
+  UPCOMING: 'blue',
+  TODAY: 'gold',
+  DELAYED: 'orange',
+  EXPEDITED: 'purple',
+  ON_TIME: 'green',
+  CANCELLED: 'red',
+};
+const inventoryPriority: Record<string, number> = {
+  AVAILABLE: 0,
+  RESERVED: 1,
+  QUARANTINED: 2,
+  TO_BE_DISCARDED: 2,
+  TRANSFUSED: 3,
+  DISCARDED: 3,
+};
+
+function inventoryOrder(unit: BloodUnit, simulatedDate?: string): number {
+  if (unit.status === 'TO_BE_DISCARDED' && simulatedDate
+    && !dayjs(unit.expiresOn).isAfter(dayjs(simulatedDate), 'day')) return 3;
+  return inventoryPriority[unit.status] ?? 4;
+}
 
 export const BloodBankApp = () => {
   const location = useLocation();
@@ -30,11 +53,14 @@ export const BloodBankApp = () => {
   const [donations, setDonations] = useState<Donation[]>([]);
   const [units, setUnits] = useState<BloodUnit[]>([]);
   const [operations, setOperations] = useState<Operation[]>([]);
+  const [surgeryRooms, setSurgeryRooms] = useState<SurgeryRoom[]>([]);
   const [config, setConfig] = useState<BloodBankConfig>();
   const [recentDonations, setRecentDonations] = useState<Donation[]>([]);
   const [events, setEvents] = useState<UnitEvent[]>([]);
   const [eventUnit, setEventUnit] = useState<string>();
   const [editingDonation, setEditingDonation] = useState<Donation>();
+  const [editingOperation, setEditingOperation] = useState<Operation>();
+  const [futureCompletionOperation, setFutureCompletionOperation] = useState<Operation>();
   const [closingOperation, setClosingOperation] = useState<Operation>();
   const [quarantineRequest, setQuarantineRequest] = useState<{ unit: BloodUnit; operation: Operation }>();
   const [replacementUnitId, setReplacementUnitId] = useState<number>();
@@ -44,23 +70,26 @@ export const BloodBankApp = () => {
   const [donorForm] = Form.useForm();
   const [donationForm] = Form.useForm();
   const [operationForm] = Form.useForm();
+  const [operationEditForm] = Form.useForm();
   const [configForm] = Form.useForm();
   const [closeoutForm] = Form.useForm();
 
   const reload = useCallback(async () => {
     setLoading(true);
     try {
-      const [d, dn, u, o, settings] = await Promise.all([
+      const [d, dn, u, o, rooms, settings] = await Promise.all([
         bloodBankApi.donors(),
         bloodBankApi.donations(),
         bloodBankApi.units(),
         bloodBankApi.operations(),
+        bloodBankApi.surgeryRooms(),
         bloodBankApi.configuration(),
       ]);
       setDonors(d);
       setDonations(dn);
       setUnits(u);
       setOperations(o);
+      setSurgeryRooms(rooms);
       setConfig(settings);
       configForm.setFieldsValue({ ...settings, simulatedDate: dayjs(settings.simulatedDate) });
     } catch (error) {
@@ -111,6 +140,23 @@ export const BloodBankApp = () => {
     }
   };
 
+  const editOperation = (operation: Operation) => {
+    setEditingOperation(operation);
+    operationEditForm.setFieldsValue({
+      scheduledAt: dayjs(operation.scheduledAt),
+      surgeryRoomCode: operation.surgeryRoomCode,
+      requiredUnits: operation.requiredUnits,
+    });
+  };
+
+  const requestCompletion = (operation: Operation) => {
+    if (config && dayjs(operation.scheduledAt).isAfter(dayjs(config.simulatedDate), 'day')) {
+      setFutureCompletionOperation(operation);
+      return;
+    }
+    void showCloseout(operation);
+  };
+
   const showQuarantine = async (unit: BloodUnit) => {
     if (unit.status === 'AVAILABLE') {
       await action(() => bloodBankApi.quarantineUnit(unit.id, 'Condition review'), 'Unit quarantined');
@@ -153,7 +199,7 @@ export const BloodBankApp = () => {
   const donorColumns: ColumnsType<Donor> = [
     { title: 'Donor code', dataIndex: 'donorCode' },
     { title: 'Fictional name', dataIndex: 'displayName' },
-    { title: 'Blood type', dataIndex: 'bloodTypeCode', render: (v: string) => <Tag>{v}</Tag> },
+    { title: 'Blood type', dataIndex: 'bloodTypeCode', render: (v: string) => <Tag>{bloodTypeLabel(v)}</Tag> },
     { title: 'Last recorded donation', dataIndex: 'lastDonationDate', render: (v: string | null) => v ?? 'Never' },
     { title: 'Cooldown days remaining', dataIndex: 'cooldownDaysRemaining', render: (days: number) => `${days ?? 0} days` },
   ];
@@ -166,8 +212,14 @@ export const BloodBankApp = () => {
   ];
   const unitColumns: ColumnsType<BloodUnit> = [
     { title: 'Unit code', dataIndex: 'unitCode' },
-    { title: 'Blood type', dataIndex: 'bloodTypeCode', render: (v: string) => <Tag>{v}</Tag> },
-    { title: 'Status', dataIndex: 'status', render: (v: string) => <Tag color={statusColors[v]}>{v}</Tag> },
+    { title: 'Blood type', dataIndex: 'bloodTypeCode', render: (v: string) => <Tag>{bloodTypeLabel(v)}</Tag> },
+    { title: 'Status', dataIndex: 'status', render: (v: string, row: BloodUnit) => (
+      <Space>
+        <Tag color={statusColors[v]}>{v}</Tag>
+        {v === 'TO_BE_DISCARDED' && config && !dayjs(row.expiresOn).isAfter(dayjs(config.simulatedDate), 'day')
+          && <Tag color="orange">Expired</Tag>}
+      </Space>
+    ) },
     { title: 'Expires', dataIndex: 'expiresOn' },
     { title: 'Handling history', render: (_: unknown, row: BloodUnit) => <Button onClick={() => void showEvents(row)}>View history</Button> },
     { title: 'Actions', render: (_: unknown, row: BloodUnit) => (
@@ -175,36 +227,65 @@ export const BloodBankApp = () => {
         {(row.status === 'AVAILABLE' || row.status === 'RESERVED') && <Button onClick={() => void showQuarantine(row)}>Quarantine</Button>}
         {row.status === 'QUARANTINED' && <Button onClick={() => void action(() => bloodBankApi.markUnitForDiscard(row.id, 'Disposal approved'), 'Unit marked to be discarded')}>Mark for discard</Button>}
         {row.status === 'TO_BE_DISCARDED' && <Button danger onClick={() => void action(() => bloodBankApi.discardUnit(row.id, 'Physical disposal confirmed'), 'Disposal recorded')}>Confirm discard</Button>}
-        {(row.status === 'QUARANTINED' || row.status === 'TO_BE_DISCARDED') && <Button onClick={() => void action(() => bloodBankApi.restoreUnit(row.id, 'Unit cleared after review'), 'Unit restored')}>Restore</Button>}
+        {(row.status === 'QUARANTINED' || row.status === 'TO_BE_DISCARDED')
+          && config && dayjs(row.expiresOn).isAfter(dayjs(config.simulatedDate), 'day')
+          && <Button onClick={() => void action(() => bloodBankApi.restoreUnit(row.id, 'Unit cleared after review'), 'Unit restored')}>Restore</Button>}
       </Space>
     ) },
   ];
   const operationColumns: ColumnsType<Operation> = [
-    { title: 'Operation', dataIndex: 'operationCode' },
-    { title: 'Hospital', dataIndex: 'hospitalName' },
+    { title: 'Procedure', dataIndex: 'operationCode' },
+    { title: 'Surgery room', dataIndex: 'surgeryRoomCode', render: (code: string) => surgeryRooms.find((room) => room.code === code)?.name ?? code },
     { title: 'Scheduled', dataIndex: 'scheduledAt', render: (v: string) => dayjs(v).format('YYYY-MM-DD HH:mm') },
-    { title: 'Requested type', dataIndex: 'requestedBloodTypeCode', render: (v: string) => <Tag>{v}</Tag> },
-    { title: 'Units', render: (_: unknown, row: Operation) => <>
-      {row.allocatedUnits ?? 0} / {row.requiredUnits} allocated
-      {(row.allocatedUnits ?? 0) < row.requiredUnits && <Tag color="orange">Short {row.requiredUnits - (row.allocatedUnits ?? 0)}</Tag>}
-    </> },
+    { title: 'Days from today', dataIndex: 'daysFromToday', render: (days: number) => <Tag color={days === 0 ? 'gold' : days > 0 ? 'blue' : 'default'}>{days > 0 ? `+${days}` : days}</Tag> },
+    { title: 'Requested type', dataIndex: 'requestedBloodTypeCode', render: (v: string) => <Tag>{bloodTypeLabel(v)}</Tag> },
+    { title: 'Timing', dataIndex: 'scheduleAssessment', render: (v: string) => <Tag color={scheduleColors[v]}>{v}</Tag> },
+    { title: 'Units', render: (_: unknown, row: Operation) => showOperationAllocation(row) ? (
+      <div
+        role="img"
+        aria-label={`${row.allocatedUnits ?? 0} of ${row.requiredUnits} required units allocated`}
+        title={`${row.allocatedUnits ?? 0} of ${row.requiredUnits} required units allocated`}
+        style={{ display: 'flex', gap: 3, alignItems: 'center', minWidth: 48 }}
+      >
+        {operationUnitSlots(row.requiredUnits, row.allocatedUnits).map((filled, index) => (
+          <span key={index} aria-hidden="true" style={{
+            display: 'inline-block',
+            width: 10,
+            height: 12,
+            border: `1px solid ${filled ? '#cf1322' : '#8c8c8c'}`,
+            borderRadius: 2,
+            backgroundColor: filled ? '#cf1322' : 'transparent',
+          }} />
+        ))}
+      </div>
+    ) : null },
     { title: 'Status', dataIndex: 'status' },
-    { title: 'Allocation', render: (_: unknown, row: Operation) => (
+    { title: 'Allocation', render: (_: unknown, row: Operation) => showOperationAllocation(row) ? (
       <Space>
         <Select
           placeholder="Available compatible unit"
           style={{ width: 220 }}
           options={units.filter((u) => u.status === 'AVAILABLE').map((u) => ({
             value: u.id,
-            label: `${u.unitCode} · ${u.bloodTypeCode}`,
+            label: `${u.unitCode} · ${bloodTypeLabel(u.bloodTypeCode)}`,
             disabled: !compatible(row.requestedBloodTypeCode, u.bloodTypeCode),
           }))}
           onChange={(unitId: number) => void action(() => bloodBankApi.allocate(row.id, unitId), 'Unit reserved')}
         />
         <Button onClick={() => void action(() => bloodBankApi.confirmCentral(row.id), 'Central mock confirmed availability')}>Mock X-Road check</Button>
-        {row.status === 'PLANNED' && <Button onClick={() => void showCloseout(row)}>Complete operation</Button>}
+        <>
+          <Button onClick={() => editOperation(row)}>Edit</Button>
+          <Button danger onClick={() => Modal.confirm({
+            title: `Cancel ${row.operationCode}?`,
+            content: 'Active reservations will be released. Expired units will remain pending disposal.',
+            okText: 'Cancel procedure',
+            cancelText: 'Keep planned',
+            onOk: () => action(() => bloodBankApi.cancelOperation(row.id), 'Operation cancelled'),
+          })}>Cancel</Button>
+          <Button onClick={() => requestCompletion(row)}>Complete operation</Button>
+        </>
       </Space>
-    ) },
+    ) : null },
   ];
 
   const activeTab = location.pathname.endsWith('/settings') ? 'settings'
@@ -216,23 +297,24 @@ export const BloodBankApp = () => {
     <main style={{ maxWidth: 1400, margin: '24px auto', padding: '0 20px' }}>
       {contextHolder}
       <h1>Blood bank · fictional local demonstration</h1>
+      <style>{'.operation-today > td { background: #e6f4ff !important; box-shadow: inset 0 1px 5px rgba(22, 119, 255, 0.18); }'}</style>
       <Alert type="info" showIcon message="All records are fictional demo data. No live medical or donor system is connected." style={{ marginBottom: 20 }} />
       <Tabs activeKey={activeTab} items={[
-        { key: 'units', label: <Link to="/bloodbank/units">Inventory</Link>, children: <Table rowKey="id" loading={loading} dataSource={units} columns={unitColumns} /> },
+        { key: 'units', label: <Link to="/bloodbank/units">Inventory</Link>, children: <Table rowKey="id" loading={loading} dataSource={[...units].sort((a, b) => inventoryOrder(a, config?.simulatedDate) - inventoryOrder(b, config?.simulatedDate) || a.unitCode.localeCompare(b.unitCode))} columns={unitColumns} /> },
         { key: 'operations', label: <Link to="/bloodbank/operations">Operations</Link>, children: <>
           <Form form={operationForm} layout="inline" onFinish={(values) => void action(() => bloodBankApi.createOperation({ ...values, scheduledAt: (values.scheduledAt as Dayjs).toISOString() }), 'Operation scheduled')} style={{ marginBottom: 16 }}>
-            <Form.Item name="operationCode" rules={[{ required: true }]}><Input placeholder="Operation code" /></Form.Item>
-            <Form.Item name="hospitalName" rules={[{ required: true }]}><Input placeholder="Fictional hospital" /></Form.Item>
+            <Form.Item name="operationCode" rules={[{ required: true }]}><Input placeholder="Procedure code" /></Form.Item>
+            <Form.Item name="surgeryRoomCode" rules={[{ required: true }]}><Select placeholder="Surgery room" style={{ width: 180 }} options={surgeryRooms.map((room) => ({ value: room.code, label: room.name }))} /></Form.Item>
             <Form.Item name="scheduledAt" rules={[{ required: true }]}><DatePicker showTime /></Form.Item>
-            <Form.Item name="requestedBloodTypeCode" rules={[{ required: true }]}><Select placeholder="Blood type" style={{ width: 120 }} options={bloodTypes.map((v) => ({ value: v, label: v }))} /></Form.Item>
+            <Form.Item name="requestedBloodTypeCode" rules={[{ required: true }]}><Select placeholder="Blood type" style={{ width: 120 }} options={bloodTypes.map((v) => ({ value: v, label: bloodTypeLabel(v) }))} /></Form.Item>
             <Form.Item name="requiredUnits" rules={[{ required: true }]}><InputNumber min={1} max={10} placeholder="Units" /></Form.Item>
             <Button type="primary" htmlType="submit">Schedule operation</Button>
           </Form>
-          <Table rowKey="id" loading={loading} dataSource={operations} columns={operationColumns} />
+          <Table rowKey="id" loading={loading} dataSource={operations} columns={operationColumns} rowClassName={(row) => row.daysFromToday === 0 ? 'operation-today' : ''} />
         </> },
         { key: 'donations', label: <Link to="/bloodbank/donations">Donations</Link>, children: <>
           <Form form={donationForm} layout="inline" onFinish={(values) => void action(() => bloodBankApi.createDonation({ donorId: values.donorId, donatedOn: (values.donatedOn as Dayjs).format('YYYY-MM-DD'), volumeMl: values.volumeMl, result: values.result }), 'Donation recorded')} style={{ marginBottom: 16 }}>
-            <Form.Item name="donorId" rules={[{ required: true }]}><Select placeholder="Fictional donor" style={{ width: 200 }} options={donors.map((d) => ({ value: d.id, label: `${d.displayName} · ${d.bloodTypeCode}` }))} onChange={(id: number) => void showRecentDonations(id)} /></Form.Item>
+            <Form.Item name="donorId" rules={[{ required: true }]}><Select placeholder="Fictional donor" style={{ width: 200 }} options={donors.map((d) => ({ value: d.id, label: `${d.displayName} · ${bloodTypeLabel(d.bloodTypeCode)}` }))} onChange={(id: number) => void showRecentDonations(id)} /></Form.Item>
             <Form.Item name="donatedOn" rules={[{ required: true }]}><DatePicker disabledDate={(date) => Boolean(config && date.isAfter(dayjs(config.simulatedDate), 'day'))} /></Form.Item>
             <Form.Item name="volumeMl" rules={[{ required: true }]}><InputNumber min={1} max={config?.maximumDonationMl ?? 550} placeholder="mL" /></Form.Item>
             <Form.Item name="result" rules={[{ required: true }]}><Select placeholder="Result" style={{ width: 130 }} options={[{ value: 'ACCEPTED' }, { value: 'REJECTED' }]} /></Form.Item>
@@ -262,7 +344,7 @@ export const BloodBankApp = () => {
           <Form form={donorForm} layout="inline" onFinish={(values) => void action(() => bloodBankApi.createDonor(values), 'Fictional donor created')} style={{ marginBottom: 16 }}>
             <Form.Item name="donorCode" rules={[{ required: true }]}><Input placeholder="Donor code" /></Form.Item>
             <Form.Item name="displayName" rules={[{ required: true }]}><Input placeholder="Fictional name" /></Form.Item>
-            <Form.Item name="bloodTypeCode" rules={[{ required: true }]}><Select placeholder="Blood type" style={{ width: 140 }} options={bloodTypes.map((v) => ({ value: v, label: v }))} /></Form.Item>
+            <Form.Item name="bloodTypeCode" rules={[{ required: true }]}><Select placeholder="Blood type" style={{ width: 140 }} options={bloodTypes.map((v) => ({ value: v, label: bloodTypeLabel(v) }))} /></Form.Item>
             <Button type="primary" htmlType="submit">Add fictional donor</Button>
           </Form>
           <Table rowKey="id" loading={loading} dataSource={donors} columns={donorColumns} />
@@ -311,7 +393,7 @@ export const BloodBankApp = () => {
           <Alert
             type="warning"
             showIcon
-            message={`This unit was scheduled for a ${quarantineRequest.operation.requestedBloodTypeCode} patient on ${dayjs(quarantineRequest.operation.scheduledAt).format('YYYY-MM-DD')}.`}
+            message={`This unit was scheduled for a ${bloodTypeLabel(quarantineRequest.operation.requestedBloodTypeCode)} patient on ${dayjs(quarantineRequest.operation.scheduledAt).format('YYYY-MM-DD')}.`}
             description="Choose a compatible available unit to replace it. If you continue without one, the operation will have a unit shortage."
           />
           <Select
@@ -323,9 +405,49 @@ export const BloodBankApp = () => {
             options={units
               .filter((candidate) => candidate.status === 'AVAILABLE'
                 && compatible(quarantineRequest.operation.requestedBloodTypeCode, candidate.bloodTypeCode))
-              .map((candidate) => ({ value: candidate.id, label: `${candidate.unitCode} · ${candidate.bloodTypeCode}` }))}
+              .map((candidate) => ({ value: candidate.id, label: `${candidate.unitCode} · ${bloodTypeLabel(candidate.bloodTypeCode)}` }))}
           />
         </Space>}
+      </Modal>
+      <Modal title="Edit procedure time slot" open={!!editingOperation} onCancel={() => setEditingOperation(undefined)} onOk={() => operationEditForm.submit()}>
+        <Form form={operationEditForm} layout="vertical" onFinish={async (values) => {
+          if (!editingOperation) return;
+          try {
+            await bloodBankApi.updateOperation(editingOperation.id, {
+              scheduledAt: (values.scheduledAt as Dayjs).toISOString(),
+              surgeryRoomCode: values.surgeryRoomCode,
+              requiredUnits: values.requiredUnits,
+            });
+            messageApi.success('Procedure updated');
+            setEditingOperation(undefined);
+            await reload();
+          } catch (error) {
+            messageApi.error(error instanceof Error ? error.message : 'Could not update procedure');
+          }
+        }}>
+          <Form.Item name="scheduledAt" label="Scheduled time" rules={[{ required: true }]}><DatePicker showTime /></Form.Item>
+          <Form.Item name="surgeryRoomCode" label="Surgery room" rules={[{ required: true }]}><Select options={surgeryRooms.map((room) => ({ value: room.code, label: room.name }))} /></Form.Item>
+          <Form.Item name="requiredUnits" label="Required units" rules={[{ required: true }]}><InputNumber min={editingOperation?.allocatedUnits ?? 1} max={10} /></Form.Item>
+          <Alert type="info" message="Procedure code and requested blood type cannot be changed. Required units cannot be less than active reservations." />
+        </Form>
+      </Modal>
+      <Modal
+        title={`Complete ${futureCompletionOperation?.operationCode ?? 'procedure'}?`}
+        open={!!futureCompletionOperation}
+        onCancel={() => setFutureCompletionOperation(undefined)}
+        footer={[
+          <Button key="keep" onClick={() => setFutureCompletionOperation(undefined)}>Keep planned</Button>,
+          <Button key="edit" type="primary" onClick={() => {
+            if (futureCompletionOperation) editOperation(futureCompletionOperation);
+            setFutureCompletionOperation(undefined);
+          }}>Edit time slot</Button>,
+          <Button key="cancel" danger onClick={() => {
+            if (futureCompletionOperation) void action(() => bloodBankApi.cancelOperation(futureCompletionOperation.id), 'Operation cancelled');
+            setFutureCompletionOperation(undefined);
+          }}>Cancel procedure</Button>,
+        ]}
+      >
+        <Alert type="warning" showIcon message="This procedure is scheduled for a future date." description="To complete it, edit its time slot to today or a past date. Otherwise, cancel the procedure." />
       </Modal>
       <Modal title="Correct donation record" open={!!editingDonation} onCancel={() => setEditingDonation(undefined)} onOk={() => donationForm.submit()}>
         <Form form={donationForm} layout="vertical" onFinish={(values) => {
@@ -354,9 +476,9 @@ export const BloodBankApp = () => {
             messageApi.error(error instanceof Error ? error.message : 'Could not close operation');
           }
         }}>
-          <Alert type="info" message="Select the units actually transfused. Unselected reservations return to inventory unless expired." style={{ marginBottom: 16 }} />
+          <Alert type="info" message="Select the units actually transfused. Unselected reservations return to inventory when unexpired; expired units move to pending disposal." style={{ marginBottom: 16 }} />
           <Form.Item name="transfusedUnitIds" label="Units transfused">
-            <Select mode="multiple" options={reservedUnits.map((unit) => ({ value: unit.id, label: `${unit.unitCode} · ${unit.bloodTypeCode}` }))} />
+            <Select mode="multiple" options={reservedUnits.map((unit) => ({ value: unit.id, label: `${unit.unitCode} · ${bloodTypeLabel(unit.bloodTypeCode)}` }))} />
           </Form.Item>
         </Form>
       </Modal>

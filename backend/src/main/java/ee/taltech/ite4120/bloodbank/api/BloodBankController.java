@@ -5,6 +5,7 @@ import ee.taltech.ite4120.bloodbank.model.BloodUnit;
 import ee.taltech.ite4120.bloodbank.model.Donation;
 import ee.taltech.ite4120.bloodbank.model.Donor;
 import ee.taltech.ite4120.bloodbank.model.Operation;
+import ee.taltech.ite4120.bloodbank.model.SurgeryRoom;
 import ee.taltech.ite4120.bloodbank.model.UnitEvent;
 import ee.taltech.ite4120.bloodbank.service.BloodBankService;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -117,16 +118,31 @@ public class BloodBankController {
 		return service.restoreUnit(id, request.note());
 	}
 
+	@GetMapping("/surgery-rooms")
+	public List<SurgeryRoom> surgeryRooms() {
+		return service.surgeryRooms();
+	}
+
 	@PostMapping("/operations")
 	public ResponseEntity<Operation> createOperation(@Valid @RequestBody OperationRequest request) {
 		Operation operation = new Operation();
 		operation.setOperationCode(request.operationCode());
-		operation.setHospitalName(request.hospitalName());
+		operation.setSurgeryRoomCode(request.surgeryRoomCode());
 		operation.setScheduledAt(request.scheduledAt());
 		operation.setRequestedBloodTypeCode(request.requestedBloodTypeCode());
 		operation.setRequiredUnits(request.requiredUnits());
 		Operation saved = service.createOperation(operation);
 		return ResponseEntity.created(URI.create("/api/bloodbank/operations/" + saved.getId())).body(saved);
+	}
+
+	@PutMapping("/operations/{id}")
+	public Operation updateOperation(@PathVariable Long id, @Valid @RequestBody OperationUpdate request) {
+		return service.updateOperation(id, request.scheduledAt(), request.surgeryRoomCode(), request.requiredUnits());
+	}
+
+	@PostMapping("/operations/{id}/cancel")
+	public Operation cancelOperation(@PathVariable Long id) {
+		return service.cancelOperation(id);
 	}
 
 	@GetMapping("/operations")
@@ -170,10 +186,13 @@ public class BloodBankController {
 									 @NotBlank String result) {}
 
 	public record OperationRequest(@NotBlank @Size(max = 50) String operationCode,
-								   @NotBlank @Size(max = 255) String hospitalName,
+								   @NotBlank String surgeryRoomCode,
 								   @NotNull OffsetDateTime scheduledAt,
 								   @NotBlank String requestedBloodTypeCode,
 								   @NotNull Integer requiredUnits) {}
+
+	public record OperationUpdate(@NotNull OffsetDateTime scheduledAt, @NotBlank String surgeryRoomCode,
+								  @NotNull Integer requiredUnits) {}
 
 	public record AllocationRequest(@NotNull Long unitId) {}
 
