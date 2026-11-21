@@ -8,6 +8,7 @@ docs/book/
 .idea/
 .vscode/
 *.tsbuildinfo
+desktop.ini
 .claude/*
 !.claude/agents/
 !.claude/commands/
@@ -18,6 +19,7 @@ docs/book/
 backend/src/main/java/ee/taltech/ite4120/library/
 backend/src/test/java/ee/taltech/ite4120/library/
 backend/src/main/resources/library/
+backend/config/bloodbank-local-config.json
 frontend/src/pages/library/
 docs/src/user-stories/LIBRARY-*
 docs/src/specifications/LIBRARY.*

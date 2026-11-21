@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+  xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+  http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+  <include file="bloodbank/db/changelog/bloodbank/00-schema.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/01-reference.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/02-donor.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/03-donation.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/04-blood-unit.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/05-operation.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/06-unit-allocation.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/07-unit-event.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/08-demo-data.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/09-unit-lifecycle.sql"/>
+  <include file="bloodbank/db/changelog/bloodbank/10-fictional-demo-codes-and-data.sql"/>
+</databaseChangeLog>

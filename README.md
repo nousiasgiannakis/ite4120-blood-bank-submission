@@ -1,11 +1,10 @@
-# ITE4120 — Animals Register · Course Template
+# ITE4120 — Animals Register and Blood Bank · Course Template
 
 A working e-government-shaped application, built the way the Estonian public
 sector builds them — and the template your group extends with **your own
-component**. The worked example is the **animals register**: three tables under
-Liquibase, a documented REST API, an owner lookup through a registry adapter
-(mock locally, X-Road-shaped for production), and a React UI on the Helex
-component library.
+component**. The worked example is the **animals register**. This checkout also
+contains a fictional local blood-bank component for donations, inventory,
+operation requests and allocation, with a mock central-authority adapter.
 
 Everything Helex arrives as **published packages** — there is no platform source
 checkout here and none is needed.
@@ -14,9 +13,9 @@ checkout here and none is needed.
 | --- | --- | --- |
 | Specification | `docs/src/` (mdBook) | S1 |
 | Data — PostgreSQL + Liquibase | `backend/src/main/resources/animals/db/` | S2 |
-| API — Spring Boot + springdoc | `backend/src/main/java/.../animals/` | S3 |
-| Registry adapter (mock + X-Road) | `.../animals/ownerregistry/` | S3 |
-| UI — React + @helex/ui | `frontend/src/` | S4 |
+| API — Spring Boot + springdoc | `backend/src/main/java/.../animals/`, `.../bloodbank/` | S3 |
+| Registry / central-authority adapters | `.../animals/ownerregistry/`, `.../bloodbank/central/` | S3 |
+| UI — React + @helex/ui and antd | `frontend/src/` | S4 |
 
 The UI wears the **TalTech theme** — the `taltech` pack from
 `helex-solutions/helex-extensions`, registered in `frontend/src/theme/taltech.ts`
@@ -37,13 +36,30 @@ cd frontend && npm install && cd ..
 ./scripts/run-frontend.sh         # Windows: .\scripts\run-frontend.ps1
 ```
 
+## Container note
+
+The assessment criteria do not require the entire application to run in Docker.
+The existing Compose file runs PostgreSQL; start the backend and frontend with
+the scripts above. A full application container stack would be optional packaging
+work unless the lecturer has given your group a separate requirement.
+
 | What | Where |
 | --- | --- |
-| The application | http://localhost:18640 |
+| Animals example | http://localhost:18640/animals |
+| Blood-bank inventory | http://localhost:18640/bloodbank/units |
+| Blood-bank operations | http://localhost:18640/bloodbank/operations |
+| Blood-bank donations | http://localhost:18640/bloodbank/donations |
+| Blood-bank fictional donors | http://localhost:18640/bloodbank/donors |
 | Swagger UI — the live API contract | http://localhost:18440/swagger-ui.html |
 | The imitated population registry | http://localhost:18440/mock-registry/persons/38102130265 |
 | PostgreSQL | localhost:18520 · `scripts/psql` for a shell |
 | The documentation book | `scripts/run-docs` → http://localhost:18740 (needs [mdBook](https://rust-lang.github.io/mdBook/guide/installation.html), no Docker) |
+
+The local blood-bank screens use fictional demonstration records seeded by
+Liquibase. The operations screen can reserve compatible units, request mock
+central-authority confirmation, and complete procedures. Inventory includes
+append-only handling history and quarantine/replacement workflows. Donors show
+their latest donation date and any active low-volume cooldown.
 
 Signed in automatically as a mock user; the API accepts
 `Authorization: Bearer <any-username>` in local mode. The database is
@@ -56,8 +72,9 @@ rebuilds the schema on the next backend start.
 cd backend && ./gradlew test      # business tests, against a throwaway PostgreSQL
 ```
 
-The two tests in `AnimalBusinessRulesIT` are the specification's business tests,
-executable — and they also prove the migrations run clean from empty.
+`AnimalBusinessRulesIT` and `BloodBankBusinessRulesIT` contain the executable
+business tests for both components. The blood-bank suite covers all 18 business
+rules in its specification and verifies its migrations against a fresh database.
 
 The same tests, the frontend typecheck and build, and the changeset gate run on
 every pull request as the **Verify** checks (`.github/workflows/verify.yml`);

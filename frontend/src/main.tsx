@@ -56,7 +56,7 @@ createRoot(document.getElementById('root')!).render(
             <AuthReduxBridge />
             <BrowserRouter>
               <HelexThemeProvider theme={THEME}>
-                <AppRoot appName="Animals Register">
+                <AppRoot appName="Animals Register and Blood Bank">
                   <GlobalApiErrorBridge />
                   <App />
                 </AppRoot>

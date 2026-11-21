@@ -7,3 +7,6 @@ auth:
 animals:
   owner-registry:
     mock-server: true      # this app serves /mock-registry itself — works offline
+
+bloodbank:
+  config-path: config/bloodbank-local-config.json

@@ -67,6 +67,15 @@ public class ApiErrorHandler {
     }
 
     /** The registry being down is an upstream failure, not the caller's fault: 502. */
+    @ExceptionHandler(ee.taltech.ite4120.bloodbank.central.CentralAuthorityUnavailableException.class)
+    public ProblemDetail centralAuthorityFailure(
+            ee.taltech.ite4120.bloodbank.central.CentralAuthorityUnavailableException e) {
+        ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
+        pd.setTitle("Central blood authority unavailable");
+        pd.setDetail(e.getMessage());
+        return pd;
+    }
+
     @ExceptionHandler(OwnerRegistryException.class)
     public ProblemDetail registryFailure(OwnerRegistryException e) {
         ProblemDetail pd = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);

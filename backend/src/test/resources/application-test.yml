@@ -7,6 +7,9 @@ auth:
 # Testcontainers' PostgreSQL runs as user `test`; the core changelog GRANTs to
 # ${app-username}/${viewer-username}, and a role that does not exist fails the
 # migration. Point both at the container user.
+bloodbank:
+  config-path: ${java.io.tmpdir}/ite4120-bloodbank-test-config.json
+
 spring:
   liquibase:
     parameters:
