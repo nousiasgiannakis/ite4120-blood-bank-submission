@@ -17,9 +17,9 @@ Excluded: real authentication, real medical decisions, live X-Road, patient iden
 
 ## Local demonstration data
 
-The local/demo Liquibase context provides a repeatable fictional presentation fixture: 14 donors, 14 donation attempts, 11 traceable blood-unit records and 15 operations. Operation day offsets from the simulated current date, in display order, are `+5, +5, +2, +2, +1, 0, 0, 0, -1, -2, -2, -2, -2, -5, -5`; this intentionally places today's operations in the middle. Donation outcomes include accepted, rejected and below-minimum collections. Two donors have rejected attempts older than both cooldown and warning windows, demonstrating a zero cooldown and a new donation that can be recorded immediately. The units demonstrate available, reserved, transfused, quarantined, pending-disposal, discarded and expired-by-date states. Event histories include a completed operation with one transfused and one returned unit. A planned AB-positive operation has one of two requested units reserved so the presenter can demonstrate the shortage warning and quarantine/replacement workflow. Four fictional surgery rooms are seeded as selectable reference data. Recent rejected and low-volume attempts show donor cooldown information. Dates are relative to the database date when the demo fixture is installed.
+The minimal local presentation fixture and its reset behavior are defined by [BLOOD.02](BLOOD.02-presentation-reset-draft.md), which supersedes the earlier large demo fixture. Demonstration dates are relative to the retained simulated date. A fresh local database receives the fixture; an existing database retains its records until the user explicitly confirms a destructive reset.
 
-When upgrading an existing local database, appended changesets remove only the previous fixed seed records and their dependent unit history, never records entered under other identifiers. Runtime handling events remain append-only.
+Ordinary runtime handling events remain append-only. The explicitly confirmed local demo reset is the exception: it deletes all Blood Bank business records and histories, including user-entered records, and replaces them with the fixture; unrelated platform data and reference tables are retained.
 
 ## Data model
 
@@ -30,9 +30,10 @@ When upgrading an existing local database, appended changesets remove only the p
 | `bloodbank.surgery_room` | `code` PK | text | one of four fictional selectable surgery rooms |
 | | `name` | text | display name |
 | `bloodbank.donor` | `id` PK | bigint | from `core.seq_id` |
-| | `donor_code` | text | required; unique among active rows |
-| | `display_name` | text | required, ≤255; fictional name only |
-| | `blood_type_code` | text | required; FK → blood_type |
+| | `donor_code` | text | required; application prevents reuse after retirement and explicitly rejects ambiguous legacy duplicates |
+| | `display_name` | text | required, ≤255; fictional name only; editable |
+| | `blood_type_code` | text | required; FK → blood_type; immutable |
+| | `external_last_donation_date` | date | nullable, editable; external donation, not after simulated today |
 | | `sys_*` | — | platform columns, trigger-managed |
 | `bloodbank.donation` | `id` PK | bigint | from `core.seq_id` |
 | | `donor_id` | bigint | required; FK → donor; immutable after creation |
@@ -75,15 +76,16 @@ All identifiers are strings for business-facing codes. Internal IDs are database
 
 ## Presenter configuration and simulated time
 
-The presenter can update local settings from a Blood-bank settings screen. Settings are persisted in a local JSON file (`backend/config/bloodbank-local-config.json` by default), excluded from version control, and take effect immediately without restarting the application. A checked-in example file documents defaults.
+The presenter can update settings from the Blood-bank settings screen. Settings are persisted in the local database and take effect immediately without restarting the application. On first upgrade, a legacy local JSON file is imported once if present; subsequent edits to that file are not applied. The checked-in example documents defaults.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `shelfLifeDays` | 42 | Added to donation date to calculate unit expiry |
+| `shelfLifeDays` | 40 | Added to donation date to calculate unit expiry |
 | `minimumDonationMl` | 400 | Smaller positive collections are recorded as `LOW_VOLUME` and create a non-allocatable discarded unit for traceability |
 | `maximumDonationMl` | 550 | Collections above this value are rejected as invalid input |
 | `cooldownDays` | 90 | Blocks a new attempt after any recorded donation attempt, including accepted, rejected and low-volume results, until this many simulated days have elapsed |
 | `recentDonationWarningDays` | 90 | Shows prior donation records as a duplicate-entry warning; the warning itself does not block a new attempt after cooldown ends |
+| `rowsPerPage` | 10 | Shared page size for Blood Bank tables, configurable from 1 to 100 |
 | `simulatedDate` | Current date on first start | Presenter-controlled date used for donation validation, donor cooldowns, expiry and operation scheduling; advancing it triggers expiry processing |
 
 The settings endpoint validates minimum ≤ maximum, positive shelf-life/cooldown/warning values, and a simulated date. The presenter can advance or reset the simulated clock. Clock changes are recorded in the system event stream when they cause unit expiry; they do not change the computer's actual date.
@@ -93,14 +95,25 @@ The settings endpoint validates minimum ≤ maximum, positive shelf-life/cooldow
 - A donation employee may edit donation date, volume and result; donor and donation identity remain immutable.
 - Donation date cannot be after simulated today. Every recorded donation attempt starts the configured donor cooldown, regardless of result or volume. A positive volume below the configured minimum is retained as `LOW_VOLUME` and creates a unit with `DISCARDED` status; a volume over the configured maximum is refused and is not recorded. A new donation attempt during cooldown is refused.
 - Creating another donation for a donor with a record inside the warning window returns the matching records for a UI warning and edit/new choice. The warning itself is not a block; the independent cooldown after any recorded attempt may still prevent a new attempt.
-- Changing a normal accepted donation to rejected is allowed only while its unit is available and unallocated; a discard event is appended. A reserved or transfused unit cannot be rejected through donation correction.
+- Changing a normal accepted donation to rejected is allowed only while its unit is unallocated and its lifecycle permits correction; disposal is recorded as pending, not silently confirmed. A reserved or transfused unit cannot be rejected through donation correction.
 - A unit with a condition concern can be moved to `QUARANTINED` / `TO_BE_DISCARDED` while staff decide, including while it is reserved for a future operation. It cannot be allocated. Confirmed disposal becomes `DISCARDED`. If it had a future-operation reservation, the reservation is released and the UI warns which requested blood type and surgery date were affected, then prompts staff to replace the unit or shows the resulting shortage.
 - When a unit reaches its expiry date under simulated time, its status becomes `TO_BE_DISCARDED` and an `EXPIRED` event records why it is pending disposal. It is never allocatable while pending. A quarantined or pending-disposal unit may be restored only if its expiry date is still after simulated today; the API refuses restoration otherwise and the UI hides Restore. If the presenter moves the clock back so it is unexpired, restoration is allowed and logged.
-- A mistaken discard may be corrected to `AVAILABLE` only if the unit has not expired according to simulated time. The old discard event remains; a restoration event is appended. This is only for a record correction before physical disposal, never for a unit actually destroyed or transfused.
+- Confirming physical disposal is irreversible and requires a UI confirmation. An erroneous pending-disposal decision may be corrected before physical disposal by restoring an unexpired unit; a confirmed discarded unit cannot be restored.
 - Completing an operation records which reserved units were transfused. Completion is refused while the scheduled date is in the future; staff must edit the time slot to today or a past date, or cancel the operation. Unused reservations return to `AVAILABLE` when unexpired; units at or past expiry move to `TO_BE_DISCARDED`. Cancellation releases reservations using the same expiry rule. Unit identifiers and prior allocations/events remain in history.
 - An operation's code and requested blood type are immutable. While planned, staff can change its surgery room, schedule and required unit count; the required count cannot be reduced below active reservations. `original_scheduled_at` remains unchanged. Completed operations are classified `ON_TIME`, `DELAYED`, or `EXPEDITED` by comparing the simulated completion date with the original scheduled date; cancelled operations display `CANCELLED`.
 - Operations show their signed day offset from simulated today and sort by scheduled time descending: farthest future first, followed by nearer future, today, and then past dates (e.g. `+5, +5, +2, +2, +1, 0, 0, 0, -1, -2`). Today's rows receive a subtle highlight. Inventory sorts AVAILABLE first, RESERVED second, other actionable states next, and TRANSFUSED/DISCARDED/expired-by-date items last.
 - Every event is append-only. User corrections add events; they do not erase or rewrite handling history.
+
+### Confirmed November 2026 changes
+
+- A newly created unexpired unit for an accepted donation starts `QUARANTINED`, not available, including a unit newly created by correcting a rejected donation. Routine corrections to an existing unit preserve its applicable lifecycle. Staff explicitly release an unexpired quarantined unit after testing via the restore action, which records an event; no actual laboratory integration is implied. Rejected, low-volume, and expired donations retain their non-available lifecycle rules. Existing inventory and fixtures are not retroactively changed.
+- Physical discard is irreversible. Before confirming it, the UI clearly warns that the action cannot be undone. Pending disposal may still be restored while unexpired.
+- An available unit can be allocated only when its expiry date is strictly after both simulated today and the operation date. Backend validation is authoritative; selection controls reflect it. Correcting a reserved unit's donation date must not leave the reservation expiring on or before its operation. Procedure dates and times are entered and displayed in UTC, and operation-date expiry comparisons use the UTC calendar date consistently.
+- When a planned operation is rescheduled to a date on or after any assigned unit's expiry, the UI identifies the affected units and offers compatible, currently available replacements valid on the new date; no automatic cross-procedure swapping. After confirmation, saving atomically releases affected reservations, returns still-unexpired units to availability, records the events, and leaves visible shortages. Replacement selection is an explicit subsequent allocation. The API enforces the release independently of the UI.
+- Inventory shows remaining whole calendar days from simulated today to expiry. A positive remainder is divided into bands using current configured shelf-life `S`: each band gets `floor(S/4)` days; distribute `S mod 4` additional days to red, orange, then yellow, then green. Starting with day 1, the bands are red, orange, yellow, green; values greater than S remain green. Remaining zero or less is expired and presented distinctly. Example S=42: red 1–11, orange 12–22, yellow 23–32, green 33–42. Changing configuration changes band thresholds, not existing expiry dates. Text/tooltip identifies remaining days and color; do not rely on color alone.
+- Planned operation allocation boxes have black borders; each allocated unit uses the same expiry color calculated against the planned operation date, and unallocated boxes remain empty. Allocation options use a readable color indicator and show remaining days on the operation date. Ineligible units are disabled. The fixed simulated-date footer is enlarged.
+- Donation edit offers an explicitly confirmed irreversible audited void, not a hard delete. It removes the voided donation and associated unit from ordinary inventory and donation lists and excludes it from future cooldown calculations while preserving event history. Refuse void for a reserved, discarded, or transfused unit, including low-volume discarded units, or a unit that has ever been physically discarded or transfused; reject these cases with an explicit conflict. Record the void, including for donations without units.
+- A donor's display name and optional external last donation date can be edited; donor code and blood type remain immutable. Reject a future external date. Display and cooldown use the later of the external date and the latest non-voided local donation; clearing the external date is allowed.
 
 ## Blood compatibility
 
@@ -121,10 +134,16 @@ For a course demonstration, a unit may be allocated only if the recipient blood 
 
 | Method + path | Does | Failure answers |
 | --- | --- | --- |
-| `GET /api/bloodbank/donors` | list fictional donors with last recorded donation date and days remaining in cooldown after any recorded donation attempt | — |
+| `GET /api/bloodbank/donors` | paginated fictional donors with last recorded donation and cooldown; optional search and retired records | 400 invalid pagination or sort |
+| `GET /api/bloodbank/donors/{id}` | read an active donor | 404 |
+| `GET /api/bloodbank/donors/by-code` | look up an active or retired donor by exact code | 404 · 409 ambiguous legacy code |
 | `POST /api/bloodbank/donors` | register a fictional donor | 400 validation · 409 duplicate code |
-| `GET /api/bloodbank/donations` | list donation records | — |
+| `PUT /api/bloodbank/donors/{id}` | edit display name and external last-donation date | 400 · 404 |
+| `DELETE /api/bloodbank/donors/{id}` | retire the donor while preserving history | 404 |
+| `POST /api/bloodbank/donors/{id}/reactivate` | reactivate the original donor and retain cooldown | 404 · 409 active or ambiguous code |
+| `GET /api/bloodbank/donations` | paginated non-voided donation records | 400 invalid pagination or sort |
 | `POST /api/bloodbank/donations` | record donation; apply cooldown after any recorded attempt and low-volume policy | 400 · 404 · 409 cooldown |
+| `POST /api/bloodbank/donations/{id}/void` | audit and void an eligible donation | 404 · 409 unit lifecycle conflict |
 | `GET /api/bloodbank/donors/{id}/recent-donations` | records inside the configured duplicate-entry warning window | 404 |
 | `GET /api/bloodbank/settings` | read local presenter settings | — |
 | `PUT /api/bloodbank/settings` | update local presenter settings immediately | 400 invalid configuration |
@@ -143,7 +162,7 @@ For a course demonstration, a unit may be allocated only if the recipient blood 
 | `POST /api/bloodbank/operations` | schedule an operation in a selected surgery room | 400 · 409 duplicate code |
 | `PUT /api/bloodbank/operations/{id}` | change a planned operation's schedule, surgery room or required unit count; code and requested blood type are immutable | 400 · 404 · 409 if count is below reservations or operation is not planned |
 | `POST /api/bloodbank/operations/{id}/cancel` | cancel a planned operation and release reservations | 404 · 409 |
-| `GET /api/bloodbank/operations` | list operations with simulated day offset and schedule assessment; no server-side paging/search | — |
+| `GET /api/bloodbank/operations` | paginated operations with simulated day offset and schedule assessment | 400 invalid pagination or sort |
 | `POST /api/bloodbank/operations/{id}/allocations` | allocate an available compatible unit | 400 incompatible or invalid state · 409 unit already allocated · 404 |
 | `POST /api/bloodbank/operations/{id}/central-confirmation` | call the mock X-Road allocation service | 502 mock X-Road unavailable · 404 |
 | `POST /api/bloodbank/units/{id}/transfuse` | mark an allocated unit as transfused for an operation | 400 · 404 · 409 |
@@ -161,25 +180,26 @@ If the mock service is unavailable or returns an invalid answer, the endpoint re
 
 | Screen | Element | Component | Rules |
 | --- | --- | --- | --- |
-| Blood units `/bloodbank/units` | table | `ResourceList` | columns: unit code link, blood type, status, expires on; filters for blood type/status; quarantine available or reserved units, warning and prompting replacement for a reservation |
-| Unit page `/bloodbank/units/{id}` | view / edit | `ResourceForm` + `useDataController` | unit details, donation, allocation and event history |
+| Blood units `/bloodbank/units` | table | Ant Design `Table` | unit code, blood type, status, expiry date and remaining days with accessible expiry bands; quarantine or release units, warn before irreversible disposal |
+| Unit history | modal | existing Ant Design controls | unit handling events |
 | Unit history | list | existing table/list component | chronological events for donation, availability, reservation, transfusion, expiration or discard |
-| Operations `/bloodbank/operations` | table | Ant Design `Table` | columns: operation code, surgery room, scheduled time, signed days from simulated today, requested blood type, compact required-unit indicators, lifecycle status and timing assessment; show one box per required unit, filled red for each active reservation and empty for each shortage; hide shortage and allocation controls for completed/cancelled operations; sort schedule descending so today is in the middle, subtly highlight today; actions for planned operations include allocation, mock X-Road confirmation, edit schedule/room/required count, cancel, and complete |
+| Operations `/bloodbank/operations` | table | Ant Design `Table` | schedule and black-bordered unit indicators colored by each reserved unit's remaining life on the scheduled date; empty shortages; hide controls for terminal operations; warn and offer compatible available replacements on invalidating reschedules |
 | Blood-type labels | tags and option labels | existing Ant Design controls | display the familiar labels `O+`, `O-`, `AB+`, `AB-`, `A+`, `A-`, `B+`, `B-`; API/database continue using canonical codes such as `O_POS` and `O_NEG` |
 | Schedule or edit operation | inline form / modal | Ant Design form controls | select one of four surgery rooms; operation code and requested type are fixed after creation; while planned, edit schedule, room and required count (not below reservations) |
 | Allocate units | action/form | existing antd or `@helex/ui` controls | choose compatible available unit; show 400/409 problem text; confirm central authority through mock X-Road |
 | Settings `/bloodbank/settings` | settings form and simulated clock | existing antd inputs/buttons | edit expiry, minimum/maximum volume, cooldown and warning window; advance/reset simulated date; changes apply immediately |
 | Operation completion | action/form | existing antd controls | select units actually transfused; return remaining unexpired reserved units and show shortages |
-| Donations `/bloodbank/donations` | table | `ResourceList` | columns: date, donor code/name, volume, result; create and edit actions |
-| Donors `/bloodbank/donors` | table | `ResourceList` | include last recorded donation date and days remaining until cooldown ends |
-| Record or edit donation | form | `ResourceForm` | fictional donor in create mode; date, volume and result in edit mode; donor cannot be changed; preserve existing unit if it is reserved or transfused |
+| Donations `/bloodbank/donations` | table | Ant Design `Table` | date, donor name, volume, result; create and edit actions |
+| Donors `/bloodbank/donors` | table | `ResourceList` | search, selection details, creation and links to donor records; shared page size |
+| Donor record `/bloodbank/donors/{id}` | view / edit / retire | `ResourceForm` + `useDataController` | edit name and external date; retire without losing history |
+| Record or edit donation | form | Ant Design form | fictional donor in create mode; date, volume and result in edit mode; donor cannot be changed; preserve existing unit if it is reserved or transfused |
 
 The UI does not store or display real personal identifiers. Donor names are explicitly fictional demonstration data. Every blood-bank screen displays the configured simulated current date in a fixed footer at the bottom right so presenters can see the active application date.
 
 ## Business tests
 
 1. **A rejected donation attempt creates no unit and starts cooldown.** Given a rejected attempt for a known fictional donor, when it is recorded, then it is saved with `REJECTED`, no unit is created, and another attempt is blocked until cooldown ends.
-2. **An accepted donation creates exactly one available unit.** Given an accepted donation, when it is recorded, then exactly one unit is created in `AVAILABLE` status and a `DONATED` event is added.
+2. **An accepted donation creates one quarantined unit.** Given a new unexpired accepted donation, exactly one unit is created in `QUARANTINED` status with a `DONATED` event; it cannot be allocated until staff explicitly release it after testing.
 3. **An incompatible unit cannot be allocated.** Given an operation requesting O_NEG, when an available A_POS unit is selected, then allocation is refused with 400.
 4. **A unit cannot be allocated twice.** Given a unit already allocated to an active operation, when a second operation attempts to allocate it, then the second allocation conflicts with 409.
 5. **A transfusion requires an active reservation.** In this rule, "reserve" means allocate a unit to a specific operation and change it to `RESERVED`. Given an available unit that has not been reserved for the selected operation, when transfusion is attempted, then it is refused. The reservation acts as the safety gate before the unit can become `TRANSFUSED`.
@@ -191,7 +211,7 @@ The UI does not store or display real personal identifiers. Donor names are expl
 11. **A below-minimum collection is traceable and starts cooldown.** Given a 350 mL donation with minimum 400 mL, when recorded, then result is `LOW_VOLUME`, its unit is `DISCARDED`, and another donation is blocked until the 90-day cooldown ends.
 12. **Recent-donation detection warns independently of cooldown.** Given a donor whose configured cooldown has elapsed but whose donation remains inside a longer warning window, when a new donation is recorded, then the prior donation is returned for warning and the new donation is accepted.
 13. **Quarantine prevents use and releases an operation reservation.** Given a reserved unit with a condition concern, when it is quarantined, then it cannot be allocated, its reservation is released, and its identifier/history remain; the related operation and compatible replacements can be identified.
-14. **A mistaken discard can be restored while unexpired.** Given a unit marked discarded in error and not physically disposed, when corrected before expiry, then its same identifier becomes available and both discard and restoration events remain in history.
+14. **Pending disposal can be corrected while unexpired.** Given a unit pending disposal in error and not physically disposed, when restored before expiry, its identifier becomes available and both events remain in history; confirmed physical discard is irreversible.
 15. **Completing an operation returns unused reserved units.** Given five units reserved and three reported transfused, when the operation is completed, then three units become `TRANSFUSED` and two unexpired units become `AVAILABLE` with their original identifiers and history.
 16. **Advancing simulated time moves expired units to pending disposal.** Given an available unit, when presenter time advances to or beyond its expiry date, then it becomes `TO_BE_DISCARDED` with an `EXPIRED` event and cannot be allocated or restored while expired.
 17. **Donor list includes donation and cooldown status.** Given a donor with an accepted donation today, when presenter time advances 30 days and donors are listed, then the donor shows today's last donation date and 60 cooldown days remaining under the default 90-day policy.
@@ -203,11 +223,17 @@ The UI does not store or display real personal identifiers. Donor names are expl
 23. **Completed operations report schedule variance.** Given an operation with an immutable original schedule, when completed before, on, or after that date using simulated time, then it reports `EXPEDITED`, `ON_TIME`, or `DELAYED` respectively; a cancelled operation reports `CANCELLED`.
 24. **Expired stock enters pending disposal and cannot be restored while expired.** Given a quarantined or available unit, when simulated time reaches expiry, then its status is `TO_BE_DISCARDED`; restore is refused and not offered until its expiry date is again in the future.
 25. **Inventory is ordered by operational usefulness.** Given units in multiple states, when inventory is displayed, then available units come first, reserved units second, actionable/quarantined states next, and transfused/discarded/expired units at the bottom.
-26. **Only planned operations show actionable unit shortages.** Given a completed or cancelled operation, when the operations list is displayed, then no incomplete/shortage indicator or allocation control is shown. Given a planned operation, then it shows exactly one compact box per required unit; boxes for active reservations are filled red and unreserved units are empty, regardless of whether its schedule is in the future, today, or the past.
+26. **Only planned operations show actionable unit shortages.** Given a completed or cancelled operation, no shortage indicator or allocation control is shown. Planned operations show one black-bordered box per required unit: allocations are filled with their expiry band on the planned date and shortages remain empty.
 27. **Blood types use familiar display labels without changing wire codes.** Given any of the eight canonical blood-type codes, when it is displayed in a screen or option, then its label is `O+`, `O-`, `AB+`, `AB-`, `A+`, `A-`, `B+`, or `B-` as appropriate; requests and stored values remain canonical codes.
 28. **A planned past operation keeps its allocation indicators.** Given a planned operation whose original schedule has passed and which is classified as delayed, when the operation list is displayed, then its required-unit boxes reflect active reservations just like future planned operations; only completion or cancellation hides them.
-29. **The demo includes donors ready to donate again.** Given each of two fictional donors with a recorded attempt older than the cooldown and warning windows, when donors are listed, then cooldown remaining is zero and a new valid donation can be recorded immediately.
+29. **The demo includes donors ready to donate.** Given each of two fictional donors without previous attempts in the BLOOD.02 presentation fixture, when donors are listed, then cooldown remaining is zero and a new valid donation can be recorded immediately.
 30. **Swagger documents only the Blood Bank API.** When Swagger UI/OpenAPI is generated, then it includes `/api/bloodbank/**` endpoints and their needed schemas but not animal routes, `AnimalQueryParams`, animal data models, or registry/database internals.
 31. **Compose starts the whole local application.** Given Docker Compose and a configured package-read token for image build, when the user runs `docker compose up --build`, then a persistent PostgreSQL service and a single application service start; the application service serves both the Blood Bank UI and API on one local port.
 
-All thirty-one business and system acceptance criteria should have automated verification where practical; the user-facing Docker startup instructions must be tested against a clean database.
+32. **Expiration-aware allocation and delay.** Allocation rejects expiry on or before the procedure date. A confirmed reschedule releases each now-invalid reservation atomically, records events, and displays a shortage; eligible replacement options are compatible, available, and unexpired on the new date.
+33. **Shelf-life display bands.** With 42 days configured, remaining days 1–11 are red, 12–22 orange, 23–32 yellow, and 33–42 green; zero is expired. Inventory uses simulated today and allocations use scheduled date. Other shelf lives distribute remainder to red first, then orange, yellow, green.
+34. **Voiding preserves history.** A confirmed void hides the donation and its unit from normal lists without erasing history or affecting cooldown; reserved, physically discarded, or transfused units cannot be voided.
+35. **External donor dates affect cooldown.** Edit the name and external date without changing donor identity; future external dates fail, and the later of local and external dates determines last donation and cooldown.
+36. **Physical disposal requires irreversible confirmation.** The UI warns before confirming disposal; the API refuses restoration after confirmed disposal.
+
+All business and system acceptance criteria should have automated verification where practical; the user-facing Docker startup instructions must be tested against a clean database.

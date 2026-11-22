@@ -1,9 +1,11 @@
 package ee.taltech.ite4120.bloodbank.central;
 
 import ee.taltech.ite4120.bloodbank.model.Operation;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 @Component
+@Profile("test & !local")
 public class MockCentralAuthorityAdapter implements CentralAuthorityAdapter {
 	private boolean available = true;
 

@@ -20,34 +20,39 @@ persistent container. Both are started with one Docker Compose command.
 
 ## Run the application
 
-### Quick start (first time, no coding)
+### First-time setup (Windows)
 
-1. Install and start Docker Desktop.
-2. Create a GitHub **classic** token with `read:packages` scope.
-3. In the repository root, create local environment settings once:
+1. Install Git and Docker Desktop. Start Docker Desktop and wait for it to be running.
+2. Clone this repository and open PowerShell in the repository root (the folder containing `.env.example` and `README.md`).
+3. Create a [GitHub classic personal access token](https://github.com/settings/tokens/new?description=ITE4120+Helex+packages+read-only&scopes=read:packages) with the `read:packages` scope. The GitHub account must also have access to the private Helex packages. This token is needed to build the app, not to sign in to it.
+4. Create your own settings file and open it:
 
    ```powershell
-   Copy-Item .env.example .env -Force
+   Copy-Item .env.example .env
    notepad .env
    ```
 
-4. In `.env`, fill these two values, save, and close Notepad:
-   - `GITHUB_ACTOR=your-github-username`
-   - `GITHUB_TOKEN=your-classic-token`
-5. Start the app from the repository root:
+   Replace the placeholders with your GitHub username and token, then save the file. Do not put real credentials in `.env.example` or commit them. `.env` is ignored by Git. If `.env` already exists, edit it instead of overwriting it.
+5. From the repository root, run:
 
    ```powershell
-   docker compose -f docker/compose.yaml up --build -d
+   Remove-Item Env:GITHUB_ACTOR, Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
+   docker compose --env-file .env -f .\docker\compose.yaml up --build -d
    ```
 
-6. Open the app:
-   - `http://localhost:18440/bloodbank/operations`
+   The first build downloads dependencies and may take several minutes. The first command removes old credentials from this PowerShell session so they cannot override `.env`; it does not delete the file. Wait for the build to finish successfully before opening the app.
+6. Open <http://localhost:18440/bloodbank/operations>. Local Docker setup uses mock authentication; you do not need to configure Keycloak or OIDC.
 
-If the browser shows an old auth page, refresh once with `Ctrl+F5`.
+### Later use and troubleshooting
+
+- To start the already built app, run `docker compose --env-file .env -f .\docker\compose.yaml up -d` from the repository root. To stop it without deleting data, run `docker compose --env-file .env -f .\docker\compose.yaml down`.
+- If the build reports `401 Unauthorized`, check that the token is valid and unexpired, is a **classic** token with `read:packages`, and that its account can access the packages. Save the corrected token in `.env`, then repeat step 5. A failed build does not update an older image.
+- If the browser says **Authentication is not configured**, rebuild successfully using step 5 and refresh the page with `Ctrl+F5`. An older image or cached page can lack the mock-auth configuration.
+- If startup fails, check `docker compose --env-file .env -f .\docker\compose.yaml ps` and `docker compose --env-file .env -f .\docker\compose.yaml logs application`.
 
 The Compose stack runs the application UI/API in one container and PostgreSQL
-in another. `docker compose down` stops both while preserving data;
-`docker compose down -v` permanently deletes the database and settings volumes.
+in another. Data persists when the containers are stopped. Adding `-v` to the
+`down` command permanently deletes the database and settings volumes.
 
 | What | Where |
 | --- | --- |
@@ -59,13 +64,12 @@ in another. `docker compose down` stops both while preserving data;
 | PostgreSQL (local development) | localhost:18520 · `scripts/psql` |
 | Documentation book (optional) | `scripts/run-docs` → http://localhost:18740 |
 
-Liquibase seeds 14 fictional donors and donation attempts, 11 traceable units,
-15 operations and four surgery rooms. Two donors have attempts older than both
-cooldown and warning windows, so they can be selected for a new donation
-immediately. The schedule is `+5, +5, +2, +2, +1, 0, 0, 0, -1, -2, -2, -2,
--2, -5, -5`, placing today in the middle. Other examples show shortages,
-transfused/returned units, quarantine and pending disposal. Only planned
-operations show allocation boxes, including delayed past-dated plans.
+A fresh local deployment includes a small fictional demonstration fixture.
+See the [presentation guide](docs/src/manuals/bloodbank-presentation.md) for
+walkthroughs and expected outcomes. In Settings, the red reset button explicitly
+replaces **all** Blood Bank records and histories, including records you entered,
+with the fixture. This cannot be undone. It retains the simulated date and other
+settings, but sets the shelf life to 40 days.
 
 Signed in automatically as a mock user; the API accepts
 `Authorization: Bearer <any-username>` in local mode. The database is

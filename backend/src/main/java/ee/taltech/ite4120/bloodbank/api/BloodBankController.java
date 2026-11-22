@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,13 +39,44 @@ public class BloodBankController {
 	}
 
 	@GetMapping("/donors")
-	public List<Donor> donors() {
-		return service.donors();
+	public BloodBankService.Page<Donor> donors(@RequestParam(required = false) String textContains,
+			@RequestParam(defaultValue = "false") boolean includeRetired,
+			@RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset,
+			@RequestParam(defaultValue = "donorCode") String sort) {
+		return service.donorPage(textContains, includeRetired, limit, offset, sort);
+	}
+
+	@GetMapping("/donors/{id}")
+	public Donor donor(@PathVariable Long id) {
+		return service.donor(id);
+	}
+
+	@GetMapping("/donors/by-code")
+	public Donor donorByCode(@RequestParam String code) {
+		return service.donorByCode(code);
+	}
+
+	@DeleteMapping("/donors/{id}")
+	public ResponseEntity<Void> retireDonor(@PathVariable Long id) {
+		service.retireDonor(id);
+		return ResponseEntity.noContent().build();
+	}
+
+	@PostMapping("/donors/{id}/reactivate")
+	public Donor reactivateDonor(@PathVariable Long id) {
+		return service.reactivateDonor(id);
 	}
 
 	@GetMapping("/donors/{id}/recent-donations")
-	public List<Donation> recentDonations(@PathVariable Long id) {
-		return service.recentDonations(id);
+	public BloodBankService.Page<Donation> recentDonations(@PathVariable Long id,
+			@RequestParam(defaultValue = "50") int limit, @RequestParam(defaultValue = "0") int offset,
+			@RequestParam(defaultValue = "-donatedOn") String sort) {
+		return service.recentDonationPage(id, limit, offset, sort);
+	}
+
+	@PutMapping("/donors/{id}")
+	public Donor updateDonor(@PathVariable Long id, @Valid @RequestBody DonorUpdate request) {
+		return service.updateDonor(id, request.displayName(), request.externalLastDonationDate());
 	}
 
 	@PostMapping("/donors")
@@ -58,8 +90,9 @@ public class BloodBankController {
 	}
 
 	@GetMapping("/donations")
-	public List<Donation> donations() {
-		return service.donations();
+	public BloodBankService.Page<Donation> donations(@RequestParam(defaultValue = "50") int limit,
+			@RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "-donatedOn") String sort) {
+		return service.donationPage(limit, offset, sort);
 	}
 
 	@PostMapping("/donations")
@@ -73,6 +106,12 @@ public class BloodBankController {
 		return ResponseEntity.created(URI.create("/api/bloodbank/donations/" + saved.getId())).body(saved);
 	}
 
+	@PostMapping("/donations/{id}/void")
+	public ResponseEntity<Void> voidDonation(@PathVariable Long id) {
+		service.voidDonation(id);
+		return ResponseEntity.noContent().build();
+	}
+
 	@PutMapping("/donations/{id}")
 	public Donation updateDonation(@PathVariable Long id, @Valid @RequestBody DonationCorrection request) {
 		Donation donation = new Donation();
@@ -83,9 +122,10 @@ public class BloodBankController {
 	}
 
 	@GetMapping("/units")
-	public List<BloodUnit> units(@RequestParam(required = false) String bloodTypeCode,
-								 @RequestParam(required = false) String status) {
-		return service.searchUnits(bloodTypeCode, status);
+	public BloodBankService.Page<BloodUnit> units(@RequestParam(required = false) String bloodTypeCode,
+			@RequestParam(required = false) String status, @RequestParam(defaultValue = "50") int limit,
+			@RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "id") String sort) {
+		return service.unitPage(bloodTypeCode, status, limit, offset, sort);
 	}
 
 	@GetMapping("/units/{id}")
@@ -94,8 +134,9 @@ public class BloodBankController {
 	}
 
 	@GetMapping("/units/{id}/events")
-	public List<UnitEvent> events(@PathVariable Long id) {
-		return service.events(id);
+	public BloodBankService.Page<UnitEvent> events(@PathVariable Long id, @RequestParam(defaultValue = "50") int limit,
+			@RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "occurredAt") String sort) {
+		return service.eventPage(id, limit, offset, sort);
 	}
 
 	@PostMapping("/units/{id}/quarantine")
@@ -146,18 +187,25 @@ public class BloodBankController {
 	}
 
 	@GetMapping("/operations")
-	public List<Operation> operations() {
-		return service.operations();
+	public BloodBankService.Page<Operation> operations(@RequestParam(defaultValue = "50") int limit,
+			@RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "-scheduledAt") String sort) {
+		return service.operationPage(limit, offset, sort);
 	}
 
 	@GetMapping("/operations/{id}/allocations")
-	public List<BloodUnit> reservedUnits(@PathVariable Long id) {
-		return service.reservedUnits(id);
+	public BloodBankService.Page<BloodUnit> reservedUnits(@PathVariable Long id, @RequestParam(defaultValue = "50") int limit,
+			@RequestParam(defaultValue = "0") int offset, @RequestParam(defaultValue = "id") String sort) {
+		return service.allocationPage(id, limit, offset, sort);
 	}
 
 	@PostMapping("/operations/{id}/allocations")
 	public BloodUnit allocate(@PathVariable Long id, @Valid @RequestBody AllocationRequest request) {
 		return service.allocateUnit(id, request.unitId());
+	}
+
+	@PostMapping("/operations/{operationId}/allocations/{unitId}/release")
+	public BloodUnit releaseAllocation(@PathVariable Long operationId, @PathVariable Long unitId) {
+		return service.releaseAllocation(operationId, unitId);
 	}
 
 	@PostMapping("/operations/{id}/central-confirmation")
@@ -178,6 +226,9 @@ public class BloodBankController {
 	public record DonorRequest(@NotBlank @Size(max = 50) String donorCode,
 							   @NotBlank @Size(max = 255) String displayName,
 							   @NotBlank String bloodTypeCode) {}
+
+	public record DonorUpdate(@NotBlank @Size(max = 255) String displayName,
+							  LocalDate externalLastDonationDate) {}
 
 	public record DonationRequest(@NotNull Long donorId, @NotNull LocalDate donatedOn,
 								  @NotNull Integer volumeMl, @NotBlank String result) {}

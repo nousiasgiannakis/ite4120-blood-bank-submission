@@ -8,5 +8,15 @@ public record BloodBankConfig(
 		int maximumDonationMl,
 		int cooldownDays,
 		int recentDonationWarningDays,
-		LocalDate simulatedDate) {
+		LocalDate simulatedDate,
+		Integer rowsPerPage) {
+	public BloodBankConfig {
+		if (rowsPerPage == null) rowsPerPage = 10;
+	}
+
+	public BloodBankConfig(int shelfLifeDays, int minimumDonationMl, int maximumDonationMl,
+			int cooldownDays, int recentDonationWarningDays, LocalDate simulatedDate) {
+		this(shelfLifeDays, minimumDonationMl, maximumDonationMl, cooldownDays,
+				recentDonationWarningDays, simulatedDate, 10);
+	}
 }

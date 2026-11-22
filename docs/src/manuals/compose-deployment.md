@@ -7,23 +7,9 @@ The React application and Spring Boot API run together in one container; Postgre
 1. Install and start Docker Desktop; wait for its engine to be running.
 2. Clone this repository and open PowerShell in its root directory.
 3. Create a GitHub **classic** personal access token with `read:packages` access to the ITE4120 package mirror. Use an account that can read the mirrored packages. The token is needed only while building because the application uses published Helex packages. Compose mounts it as a temporary BuildKit secret; it is not included in the image or runtime container.
-4. Enter your GitHub username and token in this PowerShell session, then start the stack:
+4. Follow the first-time setup in the repository README to create the ignored root `.env` file and start the stack. Do not store credentials in `.env.example`.
 
-```powershell
-$env:GITHUB_ACTOR = Read-Host 'GitHub username'
-$secureToken = Read-Host 'GitHub token with read:packages' -AsSecureString
-$tokenPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureToken)
-try {
-	$env:GITHUB_TOKEN = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($tokenPointer)
-	docker compose -f .\docker\compose.yaml up --build -d
-}
-finally {
-	Remove-Item Env:GITHUB_TOKEN -ErrorAction SilentlyContinue
-	[Runtime.InteropServices.Marshal]::ZeroFreeBSTR($tokenPointer)
-}
-```
-
-The first build downloads dependencies and may take several minutes. Later runs reuse the image.
+The first build downloads dependencies and may take several minutes. Later runs reuse the image. Shell environment variables override `.env`, so clear old `GITHUB_ACTOR` and `GITHUB_TOKEN` variables as shown in the README before rebuilding.
 
 ## Open and stop the app
 
@@ -47,7 +33,8 @@ The application then opens at `http://localhost:18450`. Do not publish the ficti
 
 ## Troubleshooting
 
-- **401 while building:** check that the token is a classic token with `read:packages` and that the account can read the mirrored package repository. The token is not needed after the image is built.
+- **401 while building:** check that the token is valid, unexpired, a classic token with `read:packages`, and that the account can read the mirrored package repository. Clear any old shell credentials as shown in the README. A failed build does not update an older image.
+- **Authentication is not configured:** rebuild successfully using the README instructions, then hard-refresh the browser with `Ctrl+F5`. The local Compose configuration uses mock authentication, not OIDC.
 - **App stays unhealthy:** inspect `docker compose -f .\docker\compose.yaml logs application` and `... logs postgres` for startup or Liquibase errors.
 - **Port already in use:** set `APP_PORT` (app) or `ANIMALS_PG_PORT` (PostgreSQL) before starting.
-- **Reset demo data:** `docker compose down -v` deletes persistent data; then run the first-start command again to rebuild and reseed.
+- **Reset demo data:** `docker compose -f .\docker\compose.yaml down -v` deletes persistent data; then run the first-start command again to rebuild and reseed.

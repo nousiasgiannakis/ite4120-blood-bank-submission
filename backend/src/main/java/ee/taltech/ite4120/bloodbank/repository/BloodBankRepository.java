@@ -30,13 +30,65 @@ public class BloodBankRepository extends BaseRepository {
 	}
 
 	public Donor loadDonor(Long id) {
-		return getBean("select * from bloodbank.donor where id = ? and sys_status = 'A'", donorBp, id);
+		return getBean("select d.*, greatest(d.external_last_donation_date, (select max(dn.donated_on) "
+				+ "from bloodbank.donation dn where dn.donor_id = d.id and dn.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = dn.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A'))) as last_donation_date "
+				+ "from bloodbank.donor d where d.id = ? and d.sys_status = 'A'", donorBp, id);
 	}
 
 	public List<Donor> donors() {
-		return getBeans("select d.*, (select max(dn.donated_on) from bloodbank.donation dn "
-				+ "where dn.donor_id = d.id and dn.sys_status = 'A') as last_donation_date "
+		return getBeans("select d.*, greatest(d.external_last_donation_date, (select max(dn.donated_on) "
+				+ "from bloodbank.donation dn where dn.donor_id = d.id and dn.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = dn.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A'))) as last_donation_date "
 				+ "from bloodbank.donor d where d.sys_status = 'A' order by d.donor_code", donorBp);
+	}
+
+	public int countDonors(String text, boolean includeRetired) {
+		return queryForObject("select count(*) from bloodbank.donor d where "
+				+ (includeRetired ? "d.sys_status in ('A', 'C')" : "d.sys_status = 'A'")
+				+ " and (lower(d.donor_code) like ? or lower(d.display_name) like ?)",
+				Integer.class, text, text);
+	}
+
+	public List<Donor> donorPage(String text, boolean includeRetired, String order, int limit, int offset) {
+		return getBeans("select d.*, greatest(d.external_last_donation_date, (select max(dn.donated_on) "
+				+ "from bloodbank.donation dn where dn.donor_id = d.id and dn.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = dn.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A'))) as last_donation_date "
+				+ "from bloodbank.donor d where " + (includeRetired ? "d.sys_status in ('A', 'C')" : "d.sys_status = 'A'")
+				+ " and (lower(d.donor_code) like ? or lower(d.display_name) like ?) order by " + order
+				+ ", d.id asc limit ? offset ?", donorBp, text, text, limit, offset);
+	}
+
+	public Donor loadDonorIncludingRetired(Long id) {
+		return getBean("select d.*, greatest(d.external_last_donation_date, (select max(dn.donated_on) "
+				+ "from bloodbank.donation dn where dn.donor_id = d.id and dn.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = dn.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A'))) as last_donation_date "
+				+ "from bloodbank.donor d where d.id = ? and d.sys_status in ('A', 'C')", donorBp, id);
+	}
+
+	public void lockDonor(Long id) {
+		jdbcTemplate.queryForList("select id from bloodbank.donor where id = ? and sys_status in ('A', 'C') for update", Long.class, id);
+	}
+
+	public void lockDonorCode(String code) {
+		jdbcTemplate.queryForList("select pg_advisory_xact_lock(hashtextextended(?, 0))", code);
+	}
+
+	public List<Donor> donorsByCode(String code) {
+		return getBeans("select * from bloodbank.donor where donor_code = ? and sys_status in ('A', 'C') order by id", donorBp, code);
+	}
+
+	public boolean setDonorStatus(Long id, String from, String to) {
+		return jdbcTemplate.update("update bloodbank.donor set sys_status = ? where id = ? and sys_status = ?", to, id, from) == 1;
+	}
+
+	public boolean updateDonor(Long id, String displayName, LocalDate externalLastDonationDate) {
+		return jdbcTemplate.update("update bloodbank.donor set display_name = ?, external_last_donation_date = ? "
+				+ "where id = ? and sys_status = 'A'", displayName, externalLastDonationDate, id) == 1;
 	}
 
 	public Donor loadDonorByCode(String code) {
@@ -56,26 +108,54 @@ public class BloodBankRepository extends BaseRepository {
 	}
 
 	public Donation loadDonation(Long id) {
+		return getBean("select d.* from bloodbank.donation d where d.id = ? and d.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = d.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A')", donationBp, id);
+	}
+
+	public Donation loadDonationIncludingVoided(Long id) {
 		return getBean("select * from bloodbank.donation where id = ? and sys_status = 'A'", donationBp, id);
 	}
 
+	public void lockDonation(Long id) {
+		jdbcTemplate.queryForObject("select id from bloodbank.donation where id = ? and sys_status = 'A' for update", Long.class, id);
+	}
+
+	public boolean isDonationVoided(Long id) {
+		Integer count = queryForObject("select count(1) from bloodbank.donation_event where donation_id = ? "
+				+ "and event_type = 'VOIDED' and sys_status = 'A'", Integer.class, id);
+		return count != null && count > 0;
+	}
+
 	public List<Donation> donations() {
-		return getBeans("select * from bloodbank.donation where sys_status = 'A' order by donated_on desc, id desc", donationBp);
+		return getBeans("select d.* from bloodbank.donation d where d.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = d.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A') order by d.donated_on desc, d.id desc", donationBp);
 	}
 
 	public List<Donation> recentDonations(Long donorId, LocalDate since) {
-		return getBeans("select * from bloodbank.donation where donor_id = ? and donated_on >= ? and sys_status = 'A' order by donated_on desc, id desc",
+		return getBeans("select d.* from bloodbank.donation d where d.donor_id = ? and d.donated_on >= ? and d.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = d.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A') order by d.donated_on desc, d.id desc",
 				donationBp, donorId, since);
 	}
 
 	public LocalDate latestDonationDate(Long donorId) {
-		return queryForObject("select max(donated_on) from bloodbank.donation where donor_id = ? and sys_status = 'A'",
+		return queryForObject("select greatest(d.external_last_donation_date, (select max(dn.donated_on) "
+				+ "from bloodbank.donation dn where dn.donor_id = d.id and dn.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = dn.id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A'))) from bloodbank.donor d where d.id = ?",
 				LocalDate.class, donorId);
 	}
 
 	public boolean updateDonation(Donation donation) {
 		return jdbcTemplate.update("update bloodbank.donation set donated_on = ?, volume_ml = ?, result = ? where id = ? and sys_status = 'A'",
 				donation.getDonatedOn(), donation.getVolumeMl(), donation.getResult(), donation.getId()) == 1;
+	}
+
+	public void insertDonationVoidEvent(Long donationId) {
+		jdbcTemplate.update("insert into bloodbank.donation_event (donation_id, event_type, occurred_at, note) "
+				+ "values (?, 'VOIDED', ?, 'Donation voided by staff')", donationId, OffsetDateTime.now());
 	}
 
 	public BloodUnit insertUnit(Donation donation, String bloodTypeCode, String status, int shelfLifeDays) {
@@ -95,6 +175,28 @@ public class BloodBankRepository extends BaseRepository {
 		jdbcTemplate.update("update bloodbank.blood_unit set expires_on = ? where id = ? and sys_status = 'A'", expiresOn, id);
 	}
 
+	public void lockUnit(Long id) {
+		jdbcTemplate.queryForList("select id from bloodbank.blood_unit where id = ? and sys_status = 'A' for update", Long.class, id);
+	}
+
+	public boolean unitHasEvent(Long unitId, String eventType) {
+		Integer count = queryForObject("select count(1) from bloodbank.unit_event where unit_id = ? and event_type = ? and sys_status = 'A'",
+				Integer.class, unitId, eventType);
+		return count != null && count > 0;
+	}
+
+	public boolean unitBelongsToVoidedDonation(Long unitId) {
+		Integer count = queryForObject("select count(1) from bloodbank.blood_unit u join bloodbank.donation_event de "
+				+ "on de.donation_id = u.donation_id and de.event_type = 'VOIDED' and de.sys_status = 'A' "
+				+ "where u.id = ?", Integer.class, unitId);
+		return count != null && count > 0;
+	}
+
+	public boolean reserveAvailableUnit(Long id) {
+		return jdbcTemplate.update("update bloodbank.blood_unit set status = 'RESERVED' "
+				+ "where id = ? and status = 'AVAILABLE' and sys_status = 'A'", id) == 1;
+	}
+
 	public void cancelActiveAllocation(Long unitId) {
 		jdbcTemplate.update("update bloodbank.unit_allocation set state = 'CANCELLED' where unit_id = ? and state = 'ACTIVE'", unitId);
 	}
@@ -109,9 +211,25 @@ public class BloodBankRepository extends BaseRepository {
 				status, completedAt, id);
 	}
 
+	public void lockOperation(Long id) {
+		jdbcTemplate.queryForList("select id from bloodbank.operation where id = ? and sys_status = 'A' for update", Long.class, id);
+	}
+
 	public void updateOperation(Long id, OffsetDateTime scheduledAt, String surgeryRoomCode, Integer requiredUnits) {
 		jdbcTemplate.update("update bloodbank.operation set scheduled_at = ?, surgery_room_code = ?, required_units = ? where id = ? and sys_status = 'A'",
 				scheduledAt, surgeryRoomCode, requiredUnits, id);
+	}
+
+	public List<Long> lockActiveAllocationUnitIds(Long operationId) {
+		return jdbcTemplate.queryForList("select u.id from bloodbank.blood_unit u "
+				+ "join bloodbank.unit_allocation a on a.unit_id = u.id and a.state = 'ACTIVE' "
+				+ "where a.operation_id = ? and u.sys_status = 'A' order by u.id for update of u", Long.class, operationId);
+	}
+
+	public LocalDate activeAllocationOperationDate(Long unitId) {
+		return queryForObject("select (o.scheduled_at at time zone 'UTC')::date from bloodbank.unit_allocation a "
+				+ "join bloodbank.operation o on o.id = a.operation_id where a.unit_id = ? and a.state = 'ACTIVE'",
+				LocalDate.class, unitId);
 	}
 
 	public boolean surgeryRoomExists(String code) {
@@ -139,17 +257,20 @@ public class BloodBankRepository extends BaseRepository {
 	}
 
 	public List<BloodUnit> searchUnits(String bloodTypeCode, String status) {
-		String order = " order by id";
-		if (bloodTypeCode != null && status != null) {
-			return getBeans("select * from bloodbank.blood_unit where blood_type_code = ? and status = ? and sys_status = 'A'" + order, unitBp, bloodTypeCode, status);
-		}
+		StringBuilder sql = new StringBuilder("select u.* from bloodbank.blood_unit u where u.sys_status = 'A' "
+				+ "and not exists (select 1 from bloodbank.donation_event de where de.donation_id = u.donation_id "
+				+ "and de.event_type = 'VOIDED' and de.sys_status = 'A')");
+		java.util.List<Object> args = new java.util.ArrayList<>();
 		if (bloodTypeCode != null) {
-			return getBeans("select * from bloodbank.blood_unit where blood_type_code = ? and sys_status = 'A'" + order, unitBp, bloodTypeCode);
+			sql.append(" and u.blood_type_code = ?");
+			args.add(bloodTypeCode);
 		}
 		if (status != null) {
-			return getBeans("select * from bloodbank.blood_unit where status = ? and sys_status = 'A'" + order, unitBp, status);
+			sql.append(" and u.status = ?");
+			args.add(status);
 		}
-		return getBeans("select * from bloodbank.blood_unit where sys_status = 'A'" + order, unitBp);
+		sql.append(" order by u.id");
+		return getBeans(sql.toString(), unitBp, args.toArray());
 	}
 
 	public void setUnitStatus(Long id, String status) {

@@ -1,8 +1,9 @@
 {
-  "shelfLifeDays": 42,
+  "shelfLifeDays": 40,
   "minimumDonationMl": 400,
   "maximumDonationMl": 550,
   "cooldownDays": 90,
   "recentDonationWarningDays": 90,
-  "simulatedDate": "2026-11-20"
+  "simulatedDate": "2026-11-20",
+  "rowsPerPage": 10
 }

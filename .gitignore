@@ -7,6 +7,8 @@ docs/book/
 .DS_Store
 .idea/
 .vscode/
+.vs/
+session-state/
 *.tsbuildinfo
 desktop.ini
 .claude/*

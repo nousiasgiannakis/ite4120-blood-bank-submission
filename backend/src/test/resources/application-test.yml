@@ -12,6 +12,7 @@ bloodbank:
 
 spring:
   liquibase:
+    contexts: demo,legacy-bloodbank-demo
     parameters:
       app-username: test
       viewer-username: test
