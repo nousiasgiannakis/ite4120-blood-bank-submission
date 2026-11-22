@@ -660,3 +660,21 @@ Updated README/startup flow, mdBook title/navigation/start page, Blood Bank manu
 Verification: frontend presentation tests passed (3/3); `npm run build` (TypeScript plus Vite) passed with the existing bundle-size advisory. Full `./gradlew test --console=plain --no-daemon` passed, including migrations-from-empty and tests for ready donors and Blood Bank-only OpenAPI. `scripts/check-changesets.ps1` passed with 21 changelogs; `git diff --check` passed with only existing LF-to-CRLF notices. Compose config validated. End-to-end container verified healthy at default host port 18440, operations page HTTP 200, 22 Blood Bank API paths, no Animals/registry terms in OpenAPI, 14 donors, 15 operations in required offset order, and donors D-113/D-114 each have cooldown 0. App and PostgreSQL are running; local Docker data remains persisted.
 
 The repository's AGENTS.md explicitly prohibits committing to `main`. The user requested publication to GitHub; commit and push only to the existing `submission/blood-bank` branch, then explain that a PR/merge is needed to update `main`. No changes have yet been committed or pushed.
+
+### 2026-11-21 - Docker presentation auth-mode fix
+
+The Dockerized UI showed "Authentication is not configured" because the frontend attempted to load `/shell/config.js` and defaulted to OIDC-mode behavior when runtime auth settings were unavailable. Two changes were applied: backend security now permits `/shell/**` as a public static path, and frontend build output now includes `frontend/public/shell/config.js` with `window.APP_ENV.AUTH_MODE = 'mock'` for local presentation mode. After rebuilding the compose stack, the user should open `http://localhost:18440/bloodbank/operations` and hard-refresh once to clear cached assets.
+
+### 2026-11-21 - Clarified token handling and local env file
+
+Re-verified running compose stack: both containers healthy, `/shell/config.js` returns `window.APP_ENV = { AUTH_MODE: 'mock' }`, and `/bloodbank/operations` does not include the auth configuration error text. The GitHub token is confirmed to be build-time only (for private package download), not the cause of the runtime OIDC message. Added `.env.example` at repository root so the user can keep `GITHUB_ACTOR` and `GITHUB_TOKEN` in a local `.env` file, and updated `.gitignore` to ignore `.env*` except `.env.example`.
+
+### 2026-11-21 - Runtime shell config bootstrap in frontend HTML
+
+Root cause for recurring browser OIDC error: `frontend/index.html` did not include `<script src="/shell/config.js"></script>`, so runtime `window.APP_ENV` values were never loaded before app startup. Added the shell config script tag in `<head>`, then rebuild/restart is required so the packaged static `index.html` includes it.
+
+### 2026-11-22 - Completed first-time setup guidance and missing notes
+
+Captured the missing troubleshooting details from the prior session: repeated Docker builds failed with npm `E401` even after `.env` update because the active PowerShell session still held an old `GITHUB_TOKEN`; after syncing session environment from `.env`, compose build succeeded and the application container was rebuilt with updated static frontend files. Verified healthy containers, verified `/shell/config.js` returns `AUTH_MODE: 'mock'`, and verified served HTML now includes `/shell/config.js` bootstrap.
+
+Updated `README.md` with a non-technical six-step quick-start path for first-time presenters: create `.env` from `.env.example`, fill `GITHUB_ACTOR`/`GITHUB_TOKEN`, run compose, open the operations URL, and use `Ctrl+F5` once if a stale auth page is cached.

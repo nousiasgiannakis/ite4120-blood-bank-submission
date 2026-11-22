@@ -20,19 +20,30 @@ persistent container. Both are started with one Docker Compose command.
 
 ## Run the application
 
-1. Install and start Docker Desktop (or another Docker Compose engine).
-2. Create a GitHub classic token with `read:packages` access to this repository's
-   package mirror. Set `GITHUB_TOKEN` and `GITHUB_ACTOR` in the same shell; the
-   token is mounted as a temporary build secret and is not stored in the image.
-   See [Compose setup](docs/src/manuals/compose-deployment.md).
-3. From the repository root, run:
+### Quick start (first time, no coding)
 
-   ```bash
+1. Install and start Docker Desktop.
+2. Create a GitHub **classic** token with `read:packages` scope.
+3. In the repository root, create local environment settings once:
+
+   ```powershell
+   Copy-Item .env.example .env -Force
+   notepad .env
+   ```
+
+4. In `.env`, fill these two values, save, and close Notepad:
+   - `GITHUB_ACTOR=your-github-username`
+   - `GITHUB_TOKEN=your-classic-token`
+5. Start the app from the repository root:
+
+   ```powershell
    docker compose -f docker/compose.yaml up --build -d
    ```
 
-   Windows PowerShell uses the same Docker command. The first build downloads
-   published dependencies and builds the React UI and Spring Boot app.
+6. Open the app:
+   - `http://localhost:18440/bloodbank/operations`
+
+If the browser shows an old auth page, refresh once with `Ctrl+F5`.
 
 The Compose stack runs the application UI/API in one container and PostgreSQL
 in another. `docker compose down` stops both while preserving data;

@@ -23,3 +23,8 @@ backend/config/bloodbank-local-config.json
 frontend/src/pages/library/
 docs/src/user-stories/LIBRARY-*
 docs/src/specifications/LIBRARY.*
+
+# Local environment secrets (Docker/Compose credentials)
+.env
+.env.*
+!.env.example

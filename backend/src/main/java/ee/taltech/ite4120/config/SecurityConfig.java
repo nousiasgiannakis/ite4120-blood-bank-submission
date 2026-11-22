@@ -40,7 +40,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/mock-registry/**").permitAll()
-                        .requestMatchers("/", "/index.html", "/assets/**", "/bloodbank/**").permitAll()
+                        .requestMatchers("/", "/index.html", "/assets/**", "/shell/**", "/bloodbank/**").permitAll()
                         // The frontend's MockAuthProvider probes these before it has a
                         // session; the platform permits them pre-auth, and so do we. With
                         // no controller behind them they 404, which the provider treats

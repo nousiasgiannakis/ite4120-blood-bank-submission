@@ -36,6 +36,7 @@ services:
       SPRING_LIQUIBASE_PARAMETERS_APP_USERNAME: ${ANIMALS_DB_USER:-animals}
       SPRING_LIQUIBASE_PARAMETERS_VIEWER_USERNAME: ${ANIMALS_DB_USER:-animals}
       BLOODBANK_CONFIG_PATH: /data/bloodbank-local-config.json
+      AUTH_MODE: mock
     ports:
       - "${APP_PORT:-18440}:18440"
     volumes:
