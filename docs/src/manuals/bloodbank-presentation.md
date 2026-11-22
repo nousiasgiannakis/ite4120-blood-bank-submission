@@ -1,6 +1,6 @@
 # Blood Bank presentation guide
 
-This application uses fictional data only and is not a clinical system. Start at <http://localhost:18440/bloodbank/operations>. Procedure times are shown in UTC. The bottom-right box shows the simulated date.
+This application uses fictional data only and is not a clinical system. Start at <http://localhost:18440/bloodbank/operations>. Procedure times are shown in UTC. The bottom-left box shows the simulated date.
 
 ## Restore the starting point
 

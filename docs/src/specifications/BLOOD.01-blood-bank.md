@@ -194,7 +194,7 @@ If the mock service is unavailable or returns an invalid answer, the endpoint re
 | Donor record `/bloodbank/donors/{id}` | view / edit / retire | `ResourceForm` + `useDataController` | edit name and external date; retire without losing history |
 | Record or edit donation | form | Ant Design form | fictional donor in create mode; date, volume and result in edit mode; donor cannot be changed; preserve existing unit if it is reserved or transfused |
 
-The UI does not store or display real personal identifiers. Donor names are explicitly fictional demonstration data. Every blood-bank screen displays the configured simulated current date in a fixed footer at the bottom right so presenters can see the active application date.
+The UI does not store or display real personal identifiers. Donor names are explicitly fictional demonstration data. Every blood-bank screen displays the configured simulated current date in a fixed footer at the bottom left so presenters can see the active application date.
 
 ## Business tests
 

@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { bloodTypeLabel, operationUnitSlots, showOperationAllocation } from './bloodbank-presentation.mjs';
+
+test('the simulated date footer is fixed at the bottom left', async () => {
+  const source = await readFile(new URL('./BloodBankApp.tsx', import.meta.url), 'utf8');
+  const footer = source.match(/<footer\s+aria-label="Current simulated date"[\s\S]*?<\/footer>/)?.[0];
+  assert.ok(footer, 'date footer exists');
+  assert.match(footer, /position:\s*'fixed'/);
+  assert.match(footer, /left:\s*16/);
+  assert.match(footer, /bottom:\s*8/);
+  assert.doesNotMatch(footer, /right:/);
+});
 
 test('planned operations keep unit boxes before, on and after their scheduled day', () => {
   for (const daysFromToday of [5, 0, -5]) {

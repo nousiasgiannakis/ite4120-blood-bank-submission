@@ -12,19 +12,46 @@ persistent container. Both are started with one Docker Compose command.
 
 | Area | Source |
 | --- | --- |
-| Confirmed requirements and business tests | `docs/src/specifications/BLOOD.01-blood-bank.md` |
-| Blood-bank API and business rules | `backend/src/main/java/ee/taltech/ite4120/bloodbank/` |
-| Append-only database migrations | `backend/src/main/resources/bloodbank/db/changelog/` |
-| UI and API client | `frontend/src/` |
+| User story and specifications | [User story](docs/src/user-stories/BLOOD-US-001.md), [main specification](docs/src/specifications/BLOOD.01-blood-bank.md), [presentation reset](docs/src/specifications/BLOOD.02-presentation-reset-draft.md), [course alignment](docs/src/specifications/BLOOD.03-course-alignment-draft.md) |
+| Individual work diary and detailed project history | [PROJECT_LOG.md](PROJECT_LOG.md) |
+| Database migrations | `backend/src/main/resources/bloodbank/db/changelog/` |
+| API and business rules | `backend/src/main/java/ee/taltech/ite4120/bloodbank/` · [API manual](docs/src/manuals/bloodbank-api.md) |
+| Automated business and integration tests | `backend/src/test/java/ee/taltech/ite4120/bloodbank/` |
+| UI and API client | `frontend/src/pages/bloodbank/` · `frontend/src/api-bloodbank.ts` |
+| Presentation walkthrough | [Blood Bank presentation guide](docs/src/manuals/bloodbank-presentation.md) |
 | Local container stack | `docker/compose.yaml` + `docker/Dockerfile` |
+
+## Notes for the reviewer
+
+The project is a solo, AI-assisted extension of the Animals course template;
+the diary describes the student's decisions, estimated time and agent-assisted
+work. Start with the guide above to demonstrate the fictional workflows. The
+local central-authority confirmation makes an HTTP request to an in-app mock,
+and the result is shown in Operations. The separate forge-xroad adapter is a
+teaching skeleton, not a tested live X-Road service: it requires an actual
+security server and service contract. Do not treat the mock as real stock or the
+application as a clinical system.
+
+Local mode uses mock authentication and a destructive demonstration reset.
+Compose publishes application and database ports on host interfaces by default;
+use only on a trusted local machine/network, do not expose it to the internet,
+and use fictional data only. The reset confirmation deletes all Blood Bank
+records and histories in that installation.
 
 ## Run the application
 
 ### First-time setup (Windows)
 
 1. Install Git and Docker Desktop. Start Docker Desktop and wait for it to be running.
-2. Clone this repository and open PowerShell in the repository root (the folder containing `.env.example` and `README.md`).
-3. Create a [GitHub classic personal access token](https://github.com/settings/tokens/new?description=ITE4120+Helex+packages+read-only&scopes=read:packages) with the `read:packages` scope. The GitHub account must also have access to the private Helex packages. This token is needed to build the app, not to sign in to it.
+2. Clone this repository and select the `submission/blood-bank` branch. For example, in PowerShell:
+
+   ```powershell
+   git clone --branch submission/blood-bank https://github.com/nousiasgiannakis/ite4120-blood-bank-submission.git
+   cd ite4120-blood-bank-submission
+   ```
+
+   For an existing clone, select that branch and pull it. Open PowerShell in the repository root (the folder containing `.env.example` and `README.md`). A private repository must first be shared with the reviewer's GitHub account.
+3. Each reviewer uses their own [GitHub classic personal access token](https://github.com/settings/tokens/new?description=ITE4120+Helex+packages+read-only&scopes=read:packages) with the `read:packages` scope. The account must be able to read the course's Maven package mirror at `igorboss/ite4120`; repository access and package access are separate. The lecturer's template describes its npm packages as public, though GitHub still requires a token for npm. This token is needed to build the app, not to sign in to it. Do not share someone else's token.
 4. Create your own settings file and open it:
 
    ```powershell
@@ -32,7 +59,7 @@ persistent container. Both are started with one Docker Compose command.
    notepad .env
    ```
 
-   Replace the placeholders with your GitHub username and token, then save the file. Do not put real credentials in `.env.example` or commit them. `.env` is ignored by Git. If `.env` already exists, edit it instead of overwriting it.
+   Replace the placeholders with your GitHub username and token, then save the file. Do not put real credentials in `.env.example` or commit them. `.env` is ignored by Git. If `.env` already exists, edit it instead of overwriting it. If using a graphical editor instead, save a separate file named exactly `.env` and leave `.env.example` unchanged.
 5. From the repository root, run:
 
    ```powershell
@@ -46,7 +73,7 @@ persistent container. Both are started with one Docker Compose command.
 ### Later use and troubleshooting
 
 - To start the already built app, run `docker compose --env-file .env -f .\docker\compose.yaml up -d` from the repository root. To stop it without deleting data, run `docker compose --env-file .env -f .\docker\compose.yaml down`.
-- If the build reports `401 Unauthorized`, check that the token is valid and unexpired, is a **classic** token with `read:packages`, and that its account can access the packages. Save the corrected token in `.env`, then repeat step 5. A failed build does not update an older image.
+- If the build reports `401 Unauthorized` or `403 Forbidden`, check that the token is valid and unexpired, is a **classic** token with `read:packages`, and that its account can access the course package mirror. Ask the lecturer about course-repository access if necessary. Save the corrected token in `.env`, then repeat step 5. A failed build does not update an older image.
 - If the browser says **Authentication is not configured**, rebuild successfully using step 5 and refresh the page with `Ctrl+F5`. An older image or cached page can lack the mock-auth configuration.
 - If startup fails, check `docker compose --env-file .env -f .\docker\compose.yaml ps` and `docker compose --env-file .env -f .\docker\compose.yaml logs application`.
 
@@ -71,9 +98,9 @@ replaces **all** Blood Bank records and histories, including records you entered
 with the fixture. This cannot be undone. It retains the simulated date and other
 settings, but sets the shelf life to 40 days.
 
-Signed in automatically as a mock user; the API accepts
-`Authorization: Bearer <any-username>` in local mode. The database is
-persistent in Docker volumes. Remove data only with `docker compose down -v`.
+Local mode signs in automatically as a mock user. The database and settings
+persist in Docker volumes when containers are stopped. Removing those volumes
+permanently deletes their data.
 
 ## Verification
 

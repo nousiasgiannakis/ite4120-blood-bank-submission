@@ -6,6 +6,35 @@ This file records what we discover and test while learning this project. It will
 also record commands, results, errors, screenshots or observations, and the
 conclusion of each step.
 
+## Individual work diary
+
+The student reports beginning the course project without coding experience and
+learning basic Visual Studio and Docker use gradually, mainly with the help of an
+AI agent. This is a solo project: the student chose the domain, proposed and made
+business-rule decisions, reviewed results and asked for changes; the agent wrote
+code and performed technical implementation and checks. The student did not
+personally write the code and remains responsible for explaining the result.
+
+The time and activities below are the student's retrospective estimates, not a
+precise timesheet. The agent requests, issues and corrections are summarized from
+the detailed dated record below, which also includes agent actions. The October
+lecture topics are reported collectively; no particular topic is assigned to an
+individual day without evidence.
+
+| Date or period | Estimated independent time | Work and learning reported by the student | AI requests, issues and corrections recorded |
+| --- | ---: | --- | --- |
+| 2026-10-03 to 04, 17 to 18, and 24 to 25 | About 18 hours (six days of about three hours) | Independent study related to the first three lectures: Estonia as a digital state and how it builds software; runtime and the data layer; and producing, describing and consuming APIs. | No specific agent interaction recorded for this period. |
+| 2026-11-19 | About 4 hours | Set up tools and began learning how Visual Studio and Docker work. | No specific agent interaction recorded for this period. |
+| 2026-11-20 | About 7 hours | Worked through the animals database tutorial and learned the tools needed for the project. | Explored the template and its animal workflows with agent assistance; the detailed log records test and environment troubleshooting. |
+| 2026-11-21 | About 8.5 hours | Scoped the Blood Bank idea and reviewed the first locally testable versions; recalls trying GitHub and a laptop build with imperfect results. | Proposed inventory and operation workflows and clarified rules: fictional identifiers, low-volume units and returning unused units with history. Backend tests exposed allocation and event issues that were corrected in the agent-assisted implementation. |
+| 2026-11-22 | About 8 hours | Worked on assessment alignment, project improvements and a clean laptop installation. | Requested course alignment, clearer installation and presentation data. Rejected a proposed restriction on retiring donors with history, choosing original-record reactivation instead. Local authentication configuration was corrected; the student reports a successful laptop startup. |
+
+**Estimated total: about 45.5 hours.** This includes the six October study days,
+the separate November 19 setup session and the later dated sessions. The course
+allocation of 137 independent-study hours is not a claim that this amount was
+completed. Further work can be added as it occurs. The detailed chronological
+record below preserves decisions, test results and AI-assisted technical work.
+
 ## 2026-11-20 - Initial project review
 
 ### What the project is
@@ -796,3 +825,25 @@ Assessment status: specification, schema, API, Helex donor views, tests and a lo
 ### 2026-11-22 - Prepare private repository and laptop
 
 The user authorized pushing to their repository and requested laptop startup instructions. The active submission branch tracks the user's private repository; main remains untouched. Clean-checkout inspection found tests relying on an untracked `session-state` directory, so their isolated settings files now use unique paths in the system temporary directory. Added ignores for Visual Studio snapshots and local session artifacts; the locally uploaded assessment PDF is not required for the application and is left untracked. The ignored `.env` must never be staged. Re-ran the four affected integration test classes successfully using the isolated Windows Gradle build directory; the workspace build command reports no solution. Previously recorded full test and Docker results remain applicable. A laptop clone and presentation remain to be verified with the user.
+
+### 2026-11-22 - Laptop cold start and diary preparation
+
+The user reports cloning through Visual Studio, preparing their own `.env`, and a successful first Docker build and application start on the laptop in about 230 seconds. This is the user's observation; the full presentation walkthrough is still to be checked. They asked to move the simulated date from the bottom right to the bottom left, organize this log as an assessment work diary, and later prepare professor access under a separate account. Updated the confirmed specification and guide and added a test before changing the position. Re-read the assessment PDF: the diary must document the volume and content of independent work; 137 independent-study hours are the course allocation, not evidence that the student personally completed them. Actual dates, time and activities must come from the user; no hours or attribution may be invented. GitHub package access and repository access are separate: each user needs their own authorized access and personal token; do not share the student's token. No new push was requested for these later changes.
+
+The date-position regression test failed before the change and passed afterward; all 13 frontend tests and the production frontend build passed. A temporary Vite development server and headless Edge showed the rendered date footer at `left: 16px; bottom: 8px`; the server was stopped and its temporary browser profile removed. `git diff --check` passed with existing line-ending warnings. Visual Studio's project build could not run because its TypeScript SDK is missing; the project-local build passed. Added a diary summary scaffold, clearly marked as awaiting the student's personal time and activity details, while preserving the original technical history. The updated clock has not been rebuilt into Docker or pushed.
+
+### 2026-11-22 - Student time estimates and submission research
+
+The student provided retrospective time and activity estimates: six earlier study days at about three hours each, about four hours of tool setup on November 19, seven hours on November 20, 8.5 on November 21 and about eight on November 22. Added them to the individual diary; the total of about 45.5 hours assumes the six earlier days do not overlap the other sessions. Study topics and exact earlier dates were not supplied. The lecturer's `igorboss/ite4120` repository at `9d459b85bdad451817f8bf32700b1ccfcfaa8c4f` says the diary should include hours, agent requests, mistakes and corrections, and the development workflow describes branch, PR, review and merge. Neither the README nor the searched repository specified a submission portal or recipient. The assessment PDF states an English defence on November 27 and a deliverable deadline of December 11; the student reports an exemption from peer review. Ask the lecturer to confirm the actual hand-in channel and whether a solo project needs a PR review.
+
+Corrected prior sharing guidance: GitHub's documented personal-private-repository collaborators have write access, not read-only access. The reviewer should use their own classic read:packages token and authorized account; the project's Gradle configuration points to the lecturer's course Maven mirror and the course README describes the npm packages as public but requiring a token. Access under a second account remains unverified. Updated README to identify the submission branch, separate configuration and package access. Confirmed with `git ls-remote --symref origin HEAD` that `submission/blood-bank` is currently the remote default branch. `git diff --check` passed with existing line-ending warnings. No access was granted and no new push was made.
+
+### 2026-11-22 - Formulating the individual diary and reviewer entry point
+
+The student identified the six independent-study days as October 3-4, 17-18 and 24-25, relating to the first three lectures on Estonia's digital state, runtime and the data layer, and APIs. They confirmed the framing: a beginner learning basic Visual Studio use with agent assistance, personally proposing and deciding business rules, without claiming to have written the code. Revised the individual diary while retaining the technical history. The estimated 45.5 hours include those October sessions separately from November's work. The student reports that the professor granted access to the private Helex packages; a separate reviewer-account build has not been tested. Added reviewer links and local-only/mock interoperability and security limitations to the README.
+
+Re-ran the complete backend suite: 73 passed, none failed or skipped; all 13 frontend tests, the frontend production build, and the 23-changelog checker passed. `git diff --check` passed with existing line-ending warnings; linked reviewer documents exist and local `.env`, Visual Studio and session files are ignored. Visual Studio's own build could not run because its TypeScript SDK is missing, while the local npm build succeeded. GitHub reported no workflow runs on the submission branch; the workflow is configured for pull requests and pushes to main, not branch pushes. The earlier browser check verified the date footer; the full presentation walkthrough, professor-account access and hand-in channel remain to be confirmed. No repository access was granted, commit created or push performed during this work.
+
+### 2026-11-22 - Authorized publication of reviewer updates
+
+The student explicitly requested a push of the revised diary, reviewer instructions and date-box changes. Prepare these tracked files for a commit on `submission/blood-bank`, leaving the local assessment PDF and ignored credentials and editor/session artifacts out; no professor access or submission is implied by the push.

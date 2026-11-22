@@ -604,7 +604,7 @@ export const BloodBankApp = () => {
         aria-label="Current simulated date"
         style={{
           position: 'fixed',
-          right: 16,
+          left: 16,
           bottom: 8,
           zIndex: 900,
           padding: '12px 18px',
