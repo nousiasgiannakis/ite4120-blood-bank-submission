@@ -847,3 +847,41 @@ Re-ran the complete backend suite: 73 passed, none failed or skipped; all 13 fro
 ### 2026-11-22 - Authorized publication of reviewer updates
 
 The student explicitly requested a push of the revised diary, reviewer instructions and date-box changes. Prepare these tracked files for a commit on `submission/blood-bank`, leaving the local assessment PDF and ignored credentials and editor/session artifacts out; no professor access or submission is implied by the push.
+
+### 2026-12-04 - Linux laptop Docker setup
+
+The laptop runs Linux Mint 22.3 (Ubuntu 24.04 based) on x86-64, with about
+13 GiB of RAM and ample free disk space. The user installed Ubuntu's Docker
+Engine, Compose v2 and Buildx packages; the hello-world container ran and the
+Docker service is active. An unrelated Docker Debian APT source used the Mint
+codename `zena` and made `apt-get update` fail; it has been disabled. The
+Compose deployment needs a GitHub classic token with `read:packages` access to
+build the application; Java and Node are not required on the host for this
+deployment. Application startup remains to be verified.
+
+The user asked about Docker Desktop. Docker's Linux documentation does not list
+Mint or Cinnamon as supported, though the laptop has AMD virtualization and
+`/dev/kvm`, which is accessible to the current user. Desktop runs a separate VM
+and uses separate images and containers from the working host Docker Engine.
+The user added the Docker Ubuntu package source and downloaded Docker Desktop;
+the installation simulation proposes removing `docker.io` and `docker-buildx`
+and installing Docker Desktop and its dependencies. Installation has not been
+performed and the existing host engine would no longer be available afterward.
+The user chose to proceed after being told about this replacement.
+Docker Desktop was opened and its `desktop-linux` engine responded to
+`docker version`. Its sign-in notification reports that `pass` is not
+initialized; Docker account sign-in is separate from the GitHub package token
+and is not needed to run the project. The package database reports Desktop
+and some dependencies as unpacked rather than configured; the installation
+must finish or be checked before treating setup as complete.
+The installation output revealed a file conflict between Ubuntu's
+`docker-compose-v2` and Docker's `docker-compose-plugin`, which the APT
+simulation did not detect. A removal simulation shows only the former package
+being removed, followed by configuration of the unpacked packages; the Docker
+Compose plugin still needs to be installed and verified.
+
+The user removed the conflicting Ubuntu Compose package, installed Docker's
+plugin and ran `hello-world` successfully using the `desktop-linux` context.
+The Docker Desktop, CLI, Buildx and Compose packages now report installed, and
+an APT check reports no broken dependencies. The project's `.env` does not yet
+exist, so application startup is still pending.
